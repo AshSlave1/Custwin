@@ -14,6 +14,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from assets import strings
 from core import journal
 from core import kernel as kernel_mod
 
@@ -97,7 +98,7 @@ class ApplyFlow:
 
         # 0) Подготовка пакета: скачивание/распаковка/разбор → реальный payload.
         if self.resolver is not None:
-            _step(progress, "Подготовка пакета", 0, total)
+            _step(progress, strings.PIPELINE_PREPARE, 0, total)
             if self.inject_failure_at_step == 0:
                 raise FlowError("симуляция сбоя на шаге подготовки пакета")
             resolved = self.resolver()
@@ -110,22 +111,26 @@ class ApplyFlow:
         if verdict == "deny":
             raise FlowError(message, deny=True)
         if verdict == "warn" and not confirm_warn:
-            raise FlowError(message + " Требуется подтверждение.")
+            raise FlowError(message + strings.PIPELINE_CONFIRM_SUFFIX)
 
-        _step(progress, "Проверка совместимости", off, total)
+        _step(progress, strings.PIPELINE_COMPAT, off, total)
 
         # 2) Инъекция сбоя для тестов (в проде всегда None).
         if self.inject_failure_at_step == off:
             raise FlowError("симуляция сбоя на шаге совместимости")
 
         # 3) Применение (снапшот создаётся внутри ядра ДО изменений).
-        _step(progress, "Применение через ядро (снапшот → шаги)", off + 1, total)
+        _step(progress, strings.PIPELINE_APPLY, off + 1, total)
         if self.inject_failure_at_step == off + 1:
             raise FlowError("симуляция сбоя на шаге применения")
+        if is_msstyles:
+            # Служебный признак для ядра: ветка тем применит стиль через хук
+            # темы (`apply_unsigned_msstyles`), а не файл .theme.
+            payload["is_msstyles"] = True
         report = k.apply(self.category, **payload)
 
         # 4) Журнал + итог.
-        _step(progress, "Журналирование", off + 2, total)
+        _step(progress, strings.PIPELINE_JOURNAL, off + 2, total)
         snapshot_id = str(report.get("snapshot_id", ""))
         steps = [str(s) for s in report.get("steps_done", [])]
         journal.record_apply(self.category, self.title, snapshot_id, ok=True, details="; ".join(steps))

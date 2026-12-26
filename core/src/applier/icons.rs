@@ -279,7 +279,7 @@ pub fn experimental_replace_system_dll(dll_name: &str, replacement: &Path) -> Co
             code: 5,
             message: format!(
                 "запись в {} запрещена: файл защищён WRP (TrustedInstaller). \
-                 CustMgr не снимает владение с системных файлов. Откат: \
+                 Veneer не снимает владение с системных файлов. Откат: \
                  вкладка «Снапшоты» → восстановить бэкап, либо точка восстановления Windows. ({e})",
                 dest.display()
             ),

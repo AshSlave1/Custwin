@@ -10,15 +10,6 @@ from dataclasses import dataclass, field
 #: Вкладки каталога (категории контента).
 CATEGORIES: tuple[str, ...] = ("themes", "taskbar", "icons", "cursors", "sounds", "wallpaper")
 
-CATEGORY_RU: dict[str, str] = {
-    "themes": "Темы",
-    "taskbar": "Панель задач",
-    "icons": "Иконки",
-    "cursors": "Курсоры",
-    "sounds": "Звуки",
-    "wallpaper": "Обои",
-}
-
 
 @dataclass
 class CatalogItem:

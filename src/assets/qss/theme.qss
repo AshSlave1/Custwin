@@ -1,0 +1,284 @@
+/* Veneer — единый QSS-шаблон. Цвета подставляются из ui/palettes.py (токены в фигурных скобках-собачках).
+   Скругления 12/10/8 px, сетка отступов 8/12/16/24, приглушённые поверхности.
+   Палитры: neon (по умолчанию), aurora, ember, graphite × light/dark. */
+
+* {
+    font-family: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", sans-serif;
+    font-size: 13px;
+    color: @TEXT@;
+}
+
+QMainWindow, QDialog { background: @BG@; }
+QWidget { background: transparent; }
+
+/* ── шапка ─────────────────────────────────────────────── */
+QFrame#header {
+    background: @BG_ELEV@;
+    border-bottom: 1px solid @BORDER@;
+}
+QLabel#logo { padding-right: 4px; }
+QLabel#appTitle {
+    font-family: "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    font-size: 19px; font-weight: 700; color: @TEXT_STRONG@;
+}
+QLabel#appSubtitle {
+    font-size: 11px; color: @TEXT_FAINT@; padding-top: 1px;
+}
+QLabel#headerLabel {
+    font-size: 11px; color: @TEXT_FAINT@; padding-right: 6px;
+}
+QLabel#kernelBadgeOk {
+    background: @SUCCESS_BG@; color: @SUCCESS_FG@; border: 1px solid @SUCCESS_BORDER@;
+    border-radius: 9px; padding: 3px 10px; font-size: 11px;
+}
+QLabel#kernelBadgeDown {
+    background: @WARN_BG@; color: @WARN_FG@; border: 1px solid @WARN_BORDER@;
+    border-radius: 9px; padding: 3px 10px; font-size: 11px;
+}
+
+/* ── сегментированный переключатель темы ───────────────── */
+QFrame#segmented {
+    background: @SURFACE_2@; border: 1px solid @BORDER@;
+    border-radius: 10px; padding: 2px;
+}
+QPushButton#segButton {
+    background: transparent; color: @TEXT_MUTED@; border: none;
+    border-radius: 8px; padding: 5px 12px; font-size: 12px; font-weight: 600;
+}
+QPushButton#segButton:hover:!checked { color: @TEXT_STRONG@; background: @SURFACE_3@; }
+QPushButton#segButton:checked { background: @ACCENT@; color: @ACCENT_TEXT@; }
+QPushButton#segButton:disabled { color: @TEXT_FAINT@; }
+
+/* ── вкладки ───────────────────────────────────────────── */
+QTabWidget#mainTabs::pane {
+    border: none; background: @BG@;
+}
+QTabBar::tab {
+    background: transparent; color: @TEXT_MUTED@;
+    padding: 10px 16px; margin-right: 2px;
+    border-bottom: 2px solid transparent;
+    border-top-left-radius: 8px; border-top-right-radius: 8px;
+    font-weight: 600;
+}
+QTabBar::tab:selected { color: @TEXT_STRONG@; border-bottom: 2px solid @ACCENT@; }
+QTabBar::tab:hover:!selected { color: @TEXT_STRONG@; background: @SURFACE_2@; }
+
+/* ── поиск и панель вкладки ────────────────────────────── */
+QLineEdit {
+    background: @SURFACE@; color: @TEXT@;
+    border: 1px solid @BORDER@; border-radius: 10px;
+    padding: 9px 14px; selection-background-color: @ACCENT@;
+    selection-color: @ACCENT_TEXT@;
+}
+QLineEdit:hover { border-color: @BORDER_STRONG@; }
+QLineEdit:focus { border: 1px solid @ACCENT@; background: @SURFACE@; }
+
+/* ── карточки ──────────────────────────────────────────── */
+QScrollArea#cardScroll { border: none; background: @BG@; }
+QFrame#card {
+    background: @SURFACE@; border: 1px solid @BORDER@; border-radius: 12px;
+}
+QFrame#card:hover {
+    background: @SURFACE_2@; border: 1px solid @ACCENT_BORDER@;
+}
+QFrame#cardBody { background: transparent; }
+QLabel#cardSkeleton {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 @SURFACE_2@, stop:0.5 @SURFACE_3@, stop:1 @SURFACE_2@);
+    color: @TEXT_FAINT@; font-size: 20px;
+    border-top-left-radius: 11px; border-top-right-radius: 11px;
+}
+QLabel#cardPreview {
+    background: @BG_ELEV@;
+    border-top-left-radius: 11px; border-top-right-radius: 11px;
+}
+QLabel#cardTitle {
+    font-size: 14px; font-weight: 700; color: @TEXT_STRONG@;
+}
+QLabel#cardDesc { font-size: 12px; color: @TEXT_MUTED@; }
+QLabel#cardMeta { font-size: 11px; color: @TEXT_FAINT@; }
+QLabel#cardRating { color: @WARN_FG@; font-size: 12px; }
+
+/* бейджи совместимости: зелёный / жёлтый / красный */
+QLabel#badgeOk {
+    background: @SUCCESS_BG@; color: @SUCCESS_FG@; border: 1px solid @SUCCESS_BORDER@;
+    border-radius: 9px; padding: 2px 9px; font-size: 11px;
+}
+QLabel#badgeWarn {
+    background: @WARN_BG@; color: @WARN_FG@; border: 1px solid @WARN_BORDER@;
+    border-radius: 9px; padding: 2px 9px; font-size: 11px;
+}
+QLabel#badgeDeny {
+    background: @DANGER_BG@; color: @DANGER_FG@; border: 1px solid @DANGER_BORDER@;
+    border-radius: 9px; padding: 2px 9px; font-size: 11px;
+}
+
+QLabel#emptyState {
+    color: @TEXT_FAINT@; font-size: 14px; padding: 56px 24px;
+    background: @SURFACE@;
+    border: 1px dashed @BORDER_STRONG@; border-radius: 12px;
+}
+QLabel#sectionHint { color: @TEXT_MUTED@; font-size: 12px; }
+QLabel#statusNote { color: @TEXT_MUTED@; font-size: 12px; }
+QLabel#tabHeading {
+    font-family: "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    font-size: 16px; font-weight: 600; color: @TEXT_STRONG@;
+}
+
+/* ── кнопки ────────────────────────────────────────────── */
+QPushButton {
+    background: @SURFACE_2@; color: @TEXT@; border: 1px solid @BORDER@;
+    border-radius: 10px; padding: 8px 14px; font-weight: 600;
+}
+QPushButton:hover { background: @SURFACE_3@; border-color: @BORDER_STRONG@; }
+QPushButton:pressed { background: @SURFACE_3@; border-color: @ACCENT_BORDER@; }
+QPushButton:disabled { color: @TEXT_FAINT@; background: @SURFACE@; border-color: @BORDER@; }
+
+QPushButton#primaryButton {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 @ACCENT@, stop:1 @ACCENT_2@);
+    color: @ACCENT_TEXT@; border: none; border-radius: 10px;
+    padding: 9px 18px; font-weight: 700;
+}
+QPushButton#primaryButton:hover {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 @ACCENT_HOVER@, stop:1 @ACCENT_2_HOVER@);
+}
+QPushButton#primaryButton:pressed {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+        stop:0 @ACCENT_PRESSED@, stop:1 @ACCENT_2_PRESSED@);
+}
+QPushButton#primaryButton:disabled {
+    background: @SURFACE_2@; color: @TEXT_FAINT@;
+}
+
+QPushButton#dangerButton {
+    background: @DANGER_BG@; color: @DANGER_FG@; border: 1px solid @DANGER_BORDER@;
+    border-radius: 10px; padding: 8px 16px; font-weight: 600;
+}
+QPushButton#dangerButton:hover { background: @DANGER_HOVER@; }
+QPushButton#dangerButton:disabled { background: @SURFACE@; color: @TEXT_FAINT@; border-color: @BORDER@; }
+
+QPushButton#ghostButton {
+    background: transparent; color: @TEXT_MUTED@; border: none;
+    border-radius: 9px; padding: 6px 10px; font-size: 12px; font-weight: 600;
+}
+QPushButton#ghostButton:hover { color: @TEXT_STRONG@; background: @SURFACE_2@; }
+QPushButton#ghostButton:pressed { background: @SURFACE_3@; }
+
+QPushButton#iconButton {
+    background: @SURFACE_2@; color: @TEXT_MUTED@; border: 1px solid @BORDER@;
+    border-radius: 15px; padding: 0;
+    font-family: "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    font-size: 13px; font-weight: 700;
+}
+QPushButton#iconButton:hover {
+    color: @TEXT_STRONG@; border-color: @ACCENT_BORDER@; background: @ACCENT_SOFT@;
+}
+QPushButton#iconButton:pressed { background: @SURFACE_3@; }
+
+/* ── выпадающий список (палитра) ───────────────────────── */
+QComboBox {
+    background: @SURFACE_2@; color: @TEXT@; border: 1px solid @BORDER@;
+    border-radius: 10px; padding: 6px 12px; font-weight: 600;
+    font-size: 12px;
+}
+QComboBox:hover { border-color: @BORDER_STRONG@; }
+QComboBox::drop-down { border: none; width: 22px; }
+QComboBox QAbstractItemView {
+    background: @SURFACE@; color: @TEXT@; border: 1px solid @BORDER_STRONG@;
+    border-radius: 8px; padding: 4px; outline: none;
+    selection-background-color: @ACCENT@; selection-color: @ACCENT_TEXT@;
+}
+
+/* ── списки (снапшоты) ─────────────────────────────────── */
+QListWidget#snapshotList {
+    background: @SURFACE@; border: 1px solid @BORDER@; border-radius: 12px; padding: 6px;
+}
+QListWidget#snapshotList::item {
+    padding: 11px 12px; border-radius: 8px; color: @TEXT@;
+}
+QListWidget#snapshotList::item:selected {
+    background: @ACCENT_SOFT@; color: @TEXT_STRONG@;
+    border: 1px solid @ACCENT_BORDER@;
+}
+QListWidget#snapshotList::item:hover:!selected { background: @SURFACE_2@; }
+
+/* ── прогресс ──────────────────────────────────────────── */
+QProgressBar#applyProgress {
+    background: @SURFACE_2@; border: none; border-radius: 8px;
+    min-height: 16px; max-height: 16px; text-align: center;
+    color: @TEXT_MUTED@; font-size: 11px;
+}
+QProgressBar#applyProgress::chunk {
+    background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+        stop:0 @ACCENT@, stop:1 @ACCENT_2@);
+    border-radius: 8px;
+}
+
+QLabel#dialogTitle {
+    font-family: "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    font-size: 20px; font-weight: 700; color: @TEXT_STRONG@;
+}
+QLabel#stepsList { color: @TEXT_MUTED@; font-size: 12px; padding: 8px 0; }
+QLabel#stepLabel { color: @TEXT_STRONG@; font-size: 13px; font-weight: 600; }
+QLabel#dialogMessage { color: @TEXT_MUTED@; font-size: 12px; }
+
+/* ── «О программе» ─────────────────────────────────────── */
+QLabel#aboutName {
+    font-family: "Bahnschrift", "Segoe UI Variable Display", "Segoe UI", sans-serif;
+    font-size: 22px; font-weight: 700; color: @TEXT_STRONG@;
+}
+QLabel#aboutVersion {
+    background: @ACCENT_SOFT@; color: @ACCENT@; border: 1px solid @ACCENT_BORDER@;
+    border-radius: 9px; padding: 2px 9px; font-size: 11px; font-weight: 600;
+}
+QFrame#aboutCard {
+    background: @SURFACE@; border: 1px solid @BORDER@; border-radius: 12px;
+}
+QLabel#licenseHeading { font-size: 13px; font-weight: 700; color: @TEXT_STRONG@; }
+QLabel#licenseItem { font-size: 12px; color: @TEXT_MUTED@; }
+QPushButton#linkButton {
+    background: transparent; color: @ACCENT@; border: 1px solid @BORDER@;
+    border-radius: 9px; padding: 6px 12px; font-size: 12px; font-weight: 600;
+}
+QPushButton#linkButton:hover { background: @ACCENT_SOFT@; border-color: @ACCENT_BORDER@; }
+QPushButton#linkButton:pressed { background: @ACCENT_SOFT_2@; }
+
+/* ── скроллбары ────────────────────────────────────────── */
+QScrollBar:vertical { background: transparent; width: 10px; margin: 2px 0; }
+QScrollBar::handle:vertical {
+    background: @BORDER_STRONG@; border-radius: 4px; min-height: 36px; margin: 0 2px;
+}
+QScrollBar::handle:vertical:hover { background: @ACCENT_BORDER@; }
+QScrollBar::add-line, QScrollBar::sub-line { height: 0; width: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+QScrollBar:horizontal { background: transparent; height: 10px; margin: 0 2px; }
+QScrollBar::handle:horizontal {
+    background: @BORDER_STRONG@; border-radius: 4px; min-width: 36px; margin: 2px 0;
+}
+QScrollBar::handle:horizontal:hover { background: @ACCENT_BORDER@; }
+
+QStatusBar {
+    background: @BG_ELEV@; color: @TEXT_MUTED@; border-top: 1px solid @BORDER@;
+    font-size: 12px;
+}
+QStatusBar::item { border: none; }
+QToolTip {
+    background: @SURFACE_2@; color: @TEXT_STRONG@; border: 1px solid @BORDER_STRONG@;
+    padding: 6px 9px; border-radius: 8px; font-size: 12px;
+}
+
+/* ── диалоги сообщений ─────────────────────────────────── */
+QMessageBox { background: @BG@; }
+QMessageBox QLabel { color: @TEXT@; font-size: 13px; }
+QMessageBox QPushButton { min-width: 84px; }
+
+/* ── меню ──────────────────────────────────────────────── */
+QMenu {
+    background: @SURFACE@; color: @TEXT@; border: 1px solid @BORDER_STRONG@;
+    border-radius: 10px; padding: 6px;
+}
+QMenu::item { padding: 7px 14px; border-radius: 7px; }
+QMenu::item:selected { background: @ACCENT_SOFT@; color: @TEXT_STRONG@; }
+QMenu::separator { height: 1px; background: @BORDER@; margin: 5px 8px; }

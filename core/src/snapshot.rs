@@ -1,5 +1,5 @@
 //! Снапшоты: JSON-дамп затрагиваемых веток реестра (полная рекурсия) + бэкап
-//! затрагиваемых файлов в %LOCALAPPDATA%\CustMgr\snapshots\<timestamp>\.
+//! затрагиваемых файлов в %LOCALAPPDATA%\Veneer\snapshots\<timestamp>\.
 //!
 //! Железное правило 2: НИ ОДНОГО изменения системы без предварительного снапшота.
 //! Каждый applier создаёт снапшот ДО первого изменения и использует его для отката.
@@ -64,11 +64,11 @@ pub struct RestoreReport {
     pub failures: Vec<(String, String)>,
 }
 
-/// Корневая папка снапшотов: %LOCALAPPDATA%\CustMgr\snapshots.
+/// Корневая папка снапшотов: %LOCALAPPDATA%\Veneer\snapshots.
 pub fn snapshots_root() -> CoreResult<PathBuf> {
     let local = std::env::var("LOCALAPPDATA")
         .map_err(|_| CoreError::Validation("LOCALAPPDATA не определена".into()))?;
-    Ok(PathBuf::from(local).join("CustMgr").join("snapshots"))
+    Ok(PathBuf::from(local).join("Veneer").join("snapshots"))
 }
 
 /// ID снапшота из текущего времени (без внешних крейтов времени).
@@ -96,6 +96,29 @@ pub fn create_snapshot(
     reg_paths: &[(RegRoot, String)],
     files: &[PathBuf],
 ) -> CoreResult<SnapshotMeta> {
+    create_snapshot_impl(description, category, reg_paths, files, false)
+}
+
+/// Снапшот для операций, которые могут создавать ветки с нуля (например,
+/// установка хука темы): отсутствующая ветка даёт синтетический пустой дамп
+/// вместо ошибки. Откат такого дампа = удаление поддерева целиком.
+/// Прочие ошибки реестра (доступ и т.п.) пробрасываются как обычно.
+pub fn create_snapshot_lenient(
+    description: &str,
+    category: &str,
+    reg_paths: &[(RegRoot, String)],
+    files: &[PathBuf],
+) -> CoreResult<SnapshotMeta> {
+    create_snapshot_impl(description, category, reg_paths, files, true)
+}
+
+fn create_snapshot_impl(
+    description: &str,
+    category: &str,
+    reg_paths: &[(RegRoot, String)],
+    files: &[PathBuf],
+    lenient: bool,
+) -> CoreResult<SnapshotMeta> {
     let id = stamp_id(std::time::SystemTime::now());
     let dir = snapshots_root()?.join(&id);
     std::fs::create_dir_all(dir.join("files"))?;
@@ -104,10 +127,17 @@ pub fn create_snapshot(
 
     // 1) Реестр — сначала: он снимается быстро и атомарно относительно себя.
     for (root, path) in reg_paths {
-        let dump = registry::dump_tree(*root, path)?;
         let root_name = match root {
             RegRoot::Hkcu => "HKCU",
             RegRoot::Hklm => "HKLM",
+        };
+        let dump = match registry::dump_tree(*root, path) {
+            Ok(d) => d,
+            Err(CoreError::Registry { code, .. }) if lenient && matches!(code, 2 | 3) => {
+                // Ветки ещё нет — фиксируем «пусто»: откат удалит её целиком.
+                KeyDump { path: path.clone(), values: Default::default(), subkeys: Vec::new() }
+            }
+            Err(e) => return Err(e),
         };
         entries.push(SnapshotEntry::Registry { root: root_name.to_string(), dump });
     }

@@ -1,7 +1,7 @@
 //! Интеграционные тесты чистой логики совместимости (кросс-платформенные:
 //! не требуют Windows — WinAPI-ветки не трогаются).
 
-use custmgr_core::compat::{assess, version_build, CompatVerdict};
+use veneer_core::compat::{assess, version_build, CompatVerdict};
 
 #[test]
 fn verdict_matrix_full() {

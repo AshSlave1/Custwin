@@ -1,7 +1,7 @@
-# QA-отчёт по CustMgr
+# QA-отчёт по Veneer
 
 Дата: 26.12.2026. Объём: весь проект (`src/`, `core/`, `tests/`, упаковка, README),
-прогон на реальных данных в `%LOCALAPPDATA%\CustMgr`. Плюс живой прогон ApplyFlow
+прогон на реальных данных в `%LOCALAPPDATA%\Veneer`. Плюс живой прогон ApplyFlow
 на реальном пакете с откатом (раздел 5): применена схема курсоров `BlueArchive-Cursors`
 и откачена из снапшота, реестр и файлы вернулись к исходному состоянию.
 
@@ -85,7 +85,7 @@
   отклоняется `resolve_item`.
 - Журнал/снапшоты из прежних живых тестов остались в `%LOCALAPPDATA%`
   (снапшоты — история, не мусор).
-- `dist/CustMgr/` пересобран после фиксов (см. раздел 5) — релизный билд.
+- `dist/Veneer/` пересобран после фиксов (см. раздел 5) — релизный билд.
 
 ## 4. Что не проверено
 
@@ -114,7 +114,7 @@
 |---|---|
 | resolve `BlueArchive-Cursors` (GitHub release zip) | 15 файлов, 2 warning (роли No/SizeNWSE/SizeNESW не заданы) |
 | `ApplyFlow.run` | ok за 1.0 с, 17 шагов, snapshot `s-1798251450-905`, 2 warning |
-| реестр после применения | 15 ролей изменены на `%LOCALAPPDATA%\CustMgr\cursors\BlueArchive-Cursors\*` |
+| реестр после применения | 15 ролей изменены на `%LOCALAPPDATA%\Veneer\cursors\BlueArchive-Cursors\*` |
 | файлы после применения | 15 новых (`.cur` + `.ani`) |
 | `rollback` | restored=16 (ветка + 15 файлов), failures=[] |
 | реестр после отката | 0 отличий от исходного дампа (Arrow → `C:\ThemeForge\assets\cursors\arrow.cur`) |

@@ -69,13 +69,20 @@ class SnapshotsTab(QWidget):
         self._pending_reload = False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 16, 16, 16)
+        lay.setSpacing(10)
+
+        title = QLabel(strings.TAB_NAMES["snapshots"])
+        title.setObjectName("tabHeading")
+        lay.addWidget(title)
 
         header = QLabel(strings.SNAPSHOTS_HINT)
         header.setObjectName("sectionHint")
+        header.setWordWrap(True)
         lay.addWidget(header)
 
         self._list = QListWidget()
         self._list.setObjectName("snapshotList")
+        self._list.setAlternatingRowColors(False)
         lay.addWidget(self._list, 1)
 
         row = QHBoxLayout()
@@ -93,6 +100,8 @@ class SnapshotsTab(QWidget):
         lay.addLayout(row)
 
         self._status = QLabel("")
+        self._status.setObjectName("statusNote")
+        self._status.setWordWrap(True)
         lay.addWidget(self._status)
         self.reload()
 
@@ -149,7 +158,14 @@ class SnapshotsTab(QWidget):
             return
         self._restore_btn.setEnabled(True)
         for s in snaps:
-            label = f"{s['id']}  •  {s['description']}  •  {s['category']}  •  записей: {s['entries']}"
+            label = strings.SNAPSHOTS_SEPARATOR.join(
+                (
+                    s["id"],
+                    s["description"],
+                    s["category"],
+                    f"{strings.SNAPSHOTS_ENTRIES}: {s['entries']}",
+                )
+            )
             item = QListWidgetItem(label)
             item.setData(Qt.ItemDataRole.UserRole, s["id"])
             self._list.addItem(item)

@@ -94,7 +94,7 @@ class GitHubCrawler(BaseCrawler):
     def _headers(self) -> dict[str, str]:
         h = {
             "Accept": "application/vnd.github+json",
-            "User-Agent": "CustMgr/0.1",
+            "User-Agent": "Veneer/0.1",
             "X-GitHub-Api-Version": "2022-11-28",
         }
         if self._token:
@@ -212,7 +212,7 @@ class GitHubCrawler(BaseCrawler):
             return "", False
 
     def _html_headers(self) -> dict[str, str]:
-        return {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) CustMgr/0.1"}
+        return {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Veneer/0.1"}
 
     async def _readme_package_url(
         self, client: httpx.AsyncClient, full_name: str, branch: str, category: str

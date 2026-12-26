@@ -1,14 +1,14 @@
 [package]
-name = "custmgr-core"
-version = "0.1.0"
+name = "veneer-core"
+version = "0.2.0"
 edition = "2021"
-description = "Системное ядро CustMgr: реестр, WinAPI, снапшоты, применение и откат (Windows 10)"
+description = "Системное ядро Veneer: реестр, WinAPI, снапшоты, применение и откат (Windows 10)"
 license = "MIT"
 rust-version = "1.75"
 
 [lib]
 # rlib — для cargo test, cdylib — для PyO3-модуля, импортируемого из Python.
-name = "custmgr_core"
+name = "veneer_core"
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
@@ -19,6 +19,7 @@ windows = { version = "0.58", features = [
     "Win32_Foundation",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
+    "Win32_System_Threading",
     "Wdk_System_SystemServices",
     "Win32_UI_WindowsAndMessaging",
     "Win32_Graphics_Gdi",

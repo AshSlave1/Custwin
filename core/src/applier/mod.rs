@@ -29,11 +29,11 @@ pub struct ApplyReport {
     pub message: String,
 }
 
-/// Рабочая папка приложения: %LOCALAPPDATA%\CustMgr.
+/// Рабочая папка приложения: %LOCALAPPDATA%\Veneer.
 pub fn cust_dir() -> CoreResult<std::path::PathBuf> {
     let local = std::env::var("LOCALAPPDATA")
         .map_err(|_| CoreError::Validation("LOCALAPPDATA не определена".into()))?;
-    Ok(std::path::PathBuf::from(local).join("CustMgr"))
+    Ok(std::path::PathBuf::from(local).join("Veneer"))
 }
 
 /// Подпапка рабочей директории (создаётся при необходимости).

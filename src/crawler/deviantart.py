@@ -35,7 +35,7 @@ class DeviantArtCrawler(BaseCrawler):
                 r = await client.get(
                     f"https://www.deviantart.com/search?q={q.replace(' ', '%20')}",
                     timeout=TIMEOUT_SEC,  # короткий таймаут по ТЗ
-                    headers={"User-Agent": "Mozilla/5.0 CustMgr"},
+                    headers={"User-Agent": "Mozilla/5.0 Veneer"},
                 )
                 if r.status_code != 200:
                     continue

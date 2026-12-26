@@ -28,7 +28,7 @@ pub struct SystemInfo {
     pub apps_use_light_theme: bool,
     /// Светлая тема СИСТЕМЫ/оболочки (SystemUsesLightTheme) — отдельная настройка!
     pub system_uses_light_theme: bool,
-    /// Это Windows 11 (build >= 22000): CustMgr поддерживает только Windows 10.
+    /// Это Windows 11 (build >= 22000): Veneer поддерживает только Windows 10.
     pub is_windows_11: bool,
 }
 
@@ -77,7 +77,7 @@ pub fn assess(
 ) -> CompatVerdict {
     if is_windows_11 {
         return CompatVerdict::Deny(
-            "Обнаружена Windows 11. CustMgr поддерживает только Windows 10 — \
+            "Обнаружена Windows 11. Veneer поддерживает только Windows 10 — \
              применение отклонено, чтобы не повредить систему."
                 .into(),
         );

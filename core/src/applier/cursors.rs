@@ -1,4 +1,4 @@
-//! Курсоры: .cur/.ani → %LOCALAPPDATA%\CustMgr\cursors\<scheme>\,
+//! Курсоры: .cur/.ani → %LOCALAPPDATA%\Veneer\cursors\<scheme>\,
 //! затем HKCU\Control Panel\Cursors + SystemParametersInfo(SPI_SETCURSORS)
 //! + WM_SETTINGCHANGE. Логика повторяет штатный механизм Windows — сторонние
 //! утилиты не нужны.

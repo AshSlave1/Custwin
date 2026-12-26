@@ -26,7 +26,7 @@ log = get(__name__)
 
 API = "https://cloud-api.yandex.net/v1/disk/public/resources"
 
-# Рабочие списки храним в %LOCALAPPDATA%\CustMgr, а не в CWD процесса.
+# Рабочие списки храним в %LOCALAPPDATA%\Veneer, а не в CWD процесса.
 FOLDERS_FILE: pathlib.Path = config.BASE_DIR / "yandex_folders.txt"
 SCAN_CACHE: pathlib.Path = config.BASE_DIR / "yandex_scanned.txt"
 

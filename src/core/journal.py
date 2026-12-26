@@ -1,4 +1,4 @@
-"""Журнал изменений: append-only JSONL в %LOCALAPPDATA%\\CustMgr\\journal.jsonl.
+"""Журнал изменений: append-only JSONL в %LOCALAPPDATA%\\Veneer\\journal.jsonl.
 
 Каждая запись применения/отката несёт snapshot_id — это позволяет откатить
 любое изменение одним кликом даже после перезапуска приложения.

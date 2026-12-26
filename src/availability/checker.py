@@ -52,7 +52,7 @@ async def check_sources(
     """
     cfg = config.load().sources
     timeouts = timeouts or {}
-    async with httpx.AsyncClient(headers={"User-Agent": "CustMgr/0.1 (availability-check)"}) as client:
+    async with httpx.AsyncClient(headers={"User-Agent": "Veneer/0.1 (availability-check)"}) as client:
         async def one(name: str, url: str) -> tuple[str, SourceStatus]:
             timeout = timeouts.get(name, cfg.head_timeout_sec)
             attempts = 1 if name == "deviantart" else cfg.head_attempts

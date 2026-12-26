@@ -2,7 +2,7 @@
 import httpx
 from selectolax.lexbor import LexborHTMLParser
 
-UA = {"User-Agent": "Mozilla/5.0 CustMgr"}
+UA = {"User-Agent": "Mozilla/5.0 Veneer"}
 BASE = "https://7themes.su"
 
 

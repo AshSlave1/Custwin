@@ -1,4 +1,4 @@
-//! custmgr-core — системное ядро менеджера кастомизации CustMgr.
+//! veneer-core — системное ядро менеджера кастомизации Veneer.
 //!
 //! Правило проекта: ЛЮБОЕ обращение к реестру/WinAPI/файлам вне рабочей папки —
 //! только здесь. Python-оболочка не содержит ни одного ctypes/winreg.
@@ -23,12 +23,14 @@ pub mod ffi;
 #[allow(unsafe_code)] // WinAPI: реестр
 pub mod registry;
 pub mod snapshot;
+#[allow(unsafe_code)] // WinAPI: COM IThemeManager2, события, IFEO
+pub mod theme_hook;
 
 use pyo3::prelude::*;
 
-/// PyO3-модуль `custmgr_core`, импортируемый из Python.
+/// PyO3-модуль `veneer_core`, импортируемый из Python.
 /// Регистрация вынесена в `ffi`, чтобы каждый #[pyfunction] был обёрнут в catch_unwind.
 #[pymodule]
-fn custmgr_core(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
+fn veneer_core(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     ffi::register(py, m)
 }

@@ -19,7 +19,7 @@ from crawler.base import BaseCrawler
 #: Сколько тем за одно обновление открываем ради описания и превью.
 MAX_ENRICH_PER_REFRESH = 15
 
-_USER_AGENT = {"User-Agent": "Mozilla/5.0 CustMgr"}
+_USER_AGENT = {"User-Agent": "Mozilla/5.0 Veneer"}
 
 
 class ForumsCrawler(BaseCrawler):

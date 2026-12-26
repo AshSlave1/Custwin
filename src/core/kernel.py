@@ -1,4 +1,4 @@
-"""Обёртка Rust-ядра (PyO3-модуль `custmgr_core`).
+"""Обёртка Rust-ядра (PyO3-модуль `veneer_core`).
 
 Правило архитектуры: это ЕДИНСТВЕННАЯ точка, где Python касается системных
 операций — и то делегированием в ядро. В остальном Python-коде НЕТ ни ctypes,
@@ -14,6 +14,8 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
+from assets import strings
+
 log = logging.getLogger(__name__)
 
 
@@ -26,13 +28,13 @@ class CompatDenied(RuntimeError):
 
 
 try:  # PyO3-модуль, собранный через `maturin develop` / wheel
-    import custmgr_core as _core
+    import veneer_core as _core
 
     KERNEL_AVAILABLE = True
 except ImportError:  # дев-режим без собранного ядра
     _core = None
     KERNEL_AVAILABLE = False
-    log.warning("custmgr_core не импортирован: системные операции будут недоступны")
+    log.warning("veneer_core не импортирован: системные операции будут недоступны")
 
 
 @dataclass(frozen=True)
@@ -52,7 +54,7 @@ class SystemInfo:
 def _require() -> Any:
     if _core is None:
         raise KernelUnavailable(
-            "Rust-ядро (custmgr_core) не собрано. Выполните `maturin develop` в папке core/ "
+            "Rust-ядро (veneer_core) не собрано. Выполните `maturin develop` в папке core/ "
             "(см. README.md, раздел «Сборка за 5 команд»)."
         )
     return _core
@@ -82,7 +84,7 @@ def check_compatibility(os_target: str, is_msstyles: bool = False) -> tuple[str,
     применять без проверки совместимости нельзя.
     """
     if _core is None:
-        return ("warn", "Ядро недоступно: проверка совместимости не выполнена. Применение отключено.")
+        return ("warn", strings.KERNEL_DOWN_COMPAT)
     key = (os_target, is_msstyles)
     cached = _VERDICTS.get(key)
     if cached is not None:
@@ -90,7 +92,8 @@ def check_compatibility(os_target: str, is_msstyles: bool = False) -> tuple[str,
     try:
         verdict: tuple[str, str] = _core.check_compatibility(os_target, is_msstyles)
     except _core.CoreCompatError as e:
-        verdict = ("deny", str(e))
+        verdict = ("deny", strings.kernel_message(str(e)))
+    verdict = (verdict[0], strings.kernel_message(verdict[1]))
     _VERDICTS[key] = verdict
     return verdict
 
@@ -133,5 +136,37 @@ def apply(category: str, **payload: Any) -> dict[str, Any]:
             return dict(k.apply_icon_pack(payload["path"]))
         return dict(k.set_lnk_icon(payload["lnk"], payload["icon"], int(payload.get("index", 0))))
     if category == "themes":
+        if payload.get("is_msstyles"):
+            return dict(k.apply_unsigned_msstyles(payload["path"]))
         return dict(k.apply_theme_file(payload["path"]))
     raise ValueError(f"неизвестная категория применения: {category}")
+
+
+def get_theme_hook_status() -> dict[str, Any]:
+    """Состояние хука темы (файлы DLL, IFEO, прокси-ключи, загруженность).
+
+    Ключи: loaded, dll_installed, dll_paths, ifeo_configured, verifier_dlls,
+    foreign_verifiers, proxy_keys_configured, proxy_keys_total, ready, summary.
+    """
+    return dict(_require().get_theme_hook_status())
+
+
+def install_theme_hook(source_dir: str | None = None, replace_foreign: bool = False) -> dict[str, Any]:
+    """Установить хук темы: DLL в System32/SysWOW64, IFEO winlogon, прокси-ключи.
+
+    Нужны права администратора. Любой сбой откатывает изменения по снапшоту.
+    replace_foreign=True заменяет чужой VerifierDlls (например, апстрим
+    SecureUxTheme) нашим хуком — в системе остаётся ровно один хук темы.
+    """
+    return dict(_require().install_theme_hook(source_dir, replace_foreign))
+
+
+def uninstall_theme_hook(install_snapshot: str) -> dict[str, Any]:
+    """Снять хук темы по снапшоту, снятому при установке (snapshot_id из install)."""
+    return dict(_require().uninstall_theme_hook(install_snapshot))
+
+
+def fix_msstyles_signature(path: str) -> str | None:
+    """Дописать трейлер подписи в .msstyles (id снапшота файла или None)."""
+    snapshot_id: str | None = _require().fix_msstyles_signature(path)
+    return snapshot_id

@@ -31,12 +31,19 @@ from packages.resolve import ResolvedPackage, resolve_item
 
 log = get(__name__)
 
-STEPS = [
-    strings.APPLY_STEP_PREPARE,
-    strings.APPLY_STEP_COMPAT,
-    strings.APPLY_STEP_APPLY,
-    strings.APPLY_STEP_BROADCAST,
-]
+def steps() -> list[str]:
+    """Подписи шагов на текущем языке (лениво: язык выбирается до окна)."""
+    return [
+        strings.APPLY_STEP_PREPARE,
+        strings.APPLY_STEP_COMPAT,
+        strings.APPLY_STEP_APPLY,
+        strings.APPLY_STEP_BROADCAST,
+    ]
+
+
+def is_msstyles_item(item: CatalogItem) -> bool:
+    """Карточка ведёт прямо на .msstyles (а не на архив .theme)."""
+    return bool(item.download_url) and item.download_url.lower().endswith(".msstyles")
 
 
 class _TaskGuard(QObject):
@@ -102,7 +109,7 @@ class ApplyWorker(QObject):
             title=self._item.title,
             os_target=self._item.os_target,
             payload={},
-            is_msstyles=self._item.download_url.lower().endswith(".msstyles"),
+            is_msstyles=is_msstyles_item(self._item),
             resolver=resolve,
         )
 
@@ -182,6 +189,7 @@ class ApplyDialog(QDialog):
         lay.addWidget(title)
 
         self._step_label = QLabel(strings.APPLY_STEP_PREPARE)
+        self._step_label.setObjectName("stepLabel")
         lay.addWidget(self._step_label)
 
         self._bar = QProgressBar()
@@ -189,11 +197,12 @@ class ApplyDialog(QDialog):
         self._bar.setObjectName("applyProgress")
         lay.addWidget(self._bar)
 
-        self._steps_view = QLabel("\n".join(f"• {s}" for s in STEPS))
+        self._steps_view = QLabel("\n".join(f"• {s}" for s in steps()))
         self._steps_view.setObjectName("stepsList")
         lay.addWidget(self._steps_view)
 
         self._message = QLabel("")
+        self._message.setObjectName("dialogMessage")
         self._message.setWordWrap(True)
         lay.addWidget(self._message)
 
@@ -223,7 +232,7 @@ class ApplyDialog(QDialog):
             return
         level, message = kernel.check_compatibility(
             self._item.os_target,
-            self._item.download_url.lower().endswith(".msstyles"),
+            is_msstyles_item(self._item),
         )
         if level == "deny":
             self._message.setText(message)
@@ -240,7 +249,59 @@ class ApplyDialog(QDialog):
                 self._step_label.setText(strings.APPLY_CANCELLED_BY_USER)
                 self._cancel_btn.setEnabled(False)
                 return
+        if is_msstyles_item(self._item) and not self._ensure_theme_hook():
+            return
         self._start_worker(confirm_warn=True)
+
+    def _stop_with(self, title: str, message: str) -> None:
+        """Показать сообщение, заглушить диалог (применение не запускается)."""
+        self._step_label.setText(title)
+        self._message.setText(message)
+        self._cancel_btn.setEnabled(False)
+        self._bar.setValue(100)
+
+    def _ensure_theme_hook(self) -> bool:
+        """Перед применением «голого» .msstyles убедиться, что хук темы загружен.
+
+        Возвращает True, если можно запускать применение. Иначе показывает
+        честное объяснение: установка хука (с подтверждением) и перезагрузка.
+        """
+        try:
+            st = kernel.get_theme_hook_status()
+        except Exception as e:
+            log.exception("theme hook status")
+            self._stop_with(strings.APPLY_FAILED, strings.HOOK_STATUS_UNAVAILABLE.format(message=e))
+            return False
+        if st.get("ready"):
+            return True
+        installed = bool(st.get("dll_installed") and st.get("ifeo_configured"))
+        if installed and not st.get("loaded"):
+            self._stop_with(strings.HOOK_STEP_TITLE, strings.HOOK_REBOOT_REQUIRED)
+            return False
+
+        foreign = list(st.get("foreign_verifiers") or [])
+        text = strings.HOOK_NOT_INSTALLED_Q
+        if foreign:
+            text += "\n\n" + strings.HOOK_FOREIGN_NOTE.format(dlls=", ".join(foreign))
+        box = QMessageBox(self)
+        box.setWindowTitle(strings.HOOK_STEP_TITLE)
+        box.setText(text)
+        box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        if box.exec() != QMessageBox.StandardButton.Yes:
+            self._step_label.setText(strings.APPLY_CANCELLED_BY_USER)
+            self._cancel_btn.setEnabled(False)
+            return False
+        try:
+            report = kernel.install_theme_hook(replace_foreign=bool(foreign))
+        except Exception as e:
+            log.exception("theme hook install")
+            self._stop_with(strings.HOOK_INSTALL_FAILED, strings.HOOK_INSTALL_FAILED_TEXT.format(message=e))
+            return False
+        self._stop_with(
+            strings.HOOK_STEP_TITLE,
+            strings.HOOK_INSTALLED_REBOOT.format(snapshot=report.get("snapshot_id", "—")),
+        )
+        return False
 
     def _start_worker(self, confirm_warn: bool) -> None:
         # Родитель у QThread — гард из _LIVE_GUARDS, а не диалог: иначе закрытие

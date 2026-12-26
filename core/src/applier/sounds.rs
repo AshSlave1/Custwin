@@ -1,4 +1,4 @@
-//! Звуки: .wav → %LOCALAPPDATA%\CustMgr\sounds\<scheme>\, затем
+//! Звуки: .wav → %LOCALAPPDATA%\Veneer\sounds\<scheme>\, затем
 //! HKCU\AppEvents\Schemes\Apps\.Default\<событие>\.Current = путь к .wav.
 //! Штатный механизм Windows читает именно эту ветку — сторонние утилиты не нужны.
 use std::path::PathBuf;

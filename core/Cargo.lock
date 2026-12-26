@@ -49,20 +49,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "custmgr-core"
-version = "0.1.0"
-dependencies = [
- "base64",
- "hex",
- "pyo3",
- "serde",
- "serde_json",
- "sha2",
- "thiserror",
- "windows",
-]
-
-[[package]]
 name = "digest"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -348,6 +334,20 @@ name = "unindent"
 version = "0.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2734a9ebeb5b6c72e53d2d1ef57ad41d1a4a9940fc87439f194d6f007da1bc34"
+
+[[package]]
+name = "veneer-core"
+version = "0.2.0"
+dependencies = [
+ "base64",
+ "hex",
+ "pyo3",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror",
+ "windows",
+]
 
 [[package]]
 name = "version_check"

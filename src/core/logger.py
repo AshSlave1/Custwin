@@ -1,4 +1,4 @@
-"""Логгер: rotating-файлы в %LOCALAPPDATA%\\CustMgr\\logs (5 x 1 МБ) + консоль."""
+"""Логгер: rotating-файлы в %LOCALAPPDATA%\\Veneer\\logs (5 x 1 МБ) + консоль."""
 from __future__ import annotations
 
 import logging
@@ -20,7 +20,7 @@ def setup(level: int = logging.INFO) -> None:
     root.setLevel(level)
 
     fh = RotatingFileHandler(
-        config.LOGS_DIR / "custmgr.log",
+        config.LOGS_DIR / "veneer.log",
         maxBytes=1_000_000,
         backupCount=5,
         encoding="utf-8",

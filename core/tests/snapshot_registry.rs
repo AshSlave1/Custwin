@@ -1,13 +1,13 @@
 //! Интеграционные тесты снапшотов реестра на тестовой ветке
-//! HKCU\Software\CustMgrSelfTest (только Windows; в других ОС тесты пропускаются).
+//! HKCU\Software\VeneerSelfTest (только Windows; в других ОС тесты пропускаются).
 //! Своя ветка — никаких касаний реальных настроек пользователя.
 
 #![cfg(windows)]
 
-use custmgr_core::registry::{self, KeyDump, RegRoot, RegValue};
-use custmgr_core::snapshot;
+use veneer_core::registry::{self, KeyDump, RegRoot, RegValue};
+use veneer_core::snapshot;
 
-const TEST_KEY: &str = r"Software\CustMgrSelfTest";
+const TEST_KEY: &str = r"Software\VeneerSelfTest";
 
 fn cleanup() {
     let dump = KeyDump {

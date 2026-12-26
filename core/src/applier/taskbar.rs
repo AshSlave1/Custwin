@@ -6,7 +6,7 @@
 //!
 //! Модуль «инъекции в explorer» (StartIsBack-подобные моды) — отдельный,
 //! по правилу 7 реализован контрактом + честной заглушкой: DLL-инъекция в
-//! explorer.exe запрещена архитектурой CustMgr.
+//! explorer.exe запрещена архитектурой Veneer.
 use crate::error::{CoreError, CoreResult};
 use crate::registry::{self, RegRoot, RegValue};
 use crate::snapshot;
@@ -74,7 +74,7 @@ impl ExplorerTweaksProvider for ExplorerTweaksUnavailable {
     fn apply_advanced_tweak(&self, tweak_id: &str) -> CoreResult<ApplyReport> {
         Err(CoreError::ModuleUnavailable(format!(
             "продвинутый твик «{tweak_id}» недоступен в этой сборке: требуется \
-             внедрение кода в explorer.exe, что запрещено политикой CustMgr. \
+             внедрение кода в explorer.exe, что запрещено политикой Veneer. \
              Нативные твики (прозрачность, размер, группировка) доступны во вкладке."
         )))
     }

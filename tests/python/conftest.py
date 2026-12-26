@@ -17,7 +17,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 @pytest.fixture(autouse=True)
 def _isolate_journal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Тесты не должны писать в боевой %LOCALAPPDATA%\\CustMgr\\journal.jsonl:
+    """Тесты не должны писать в боевой %LOCALAPPDATA%\\Veneer\\journal.jsonl:
     иначе в статус-баре приложения всплывают записи «Test / snap-1»."""
     from core import journal
 

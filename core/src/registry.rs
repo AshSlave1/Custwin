@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{CoreError, CoreResult};
 
 /// Поддерживаемые корни реестра. Намеренно не даём доступ к HKLM на запись
-/// из общих функций: запись в HKLM требует админ-прав и в CustMgr не нужна —
+/// из общих функций: запись в HKLM требует админ-прав и в Veneer не нужна —
 /// все пользовательские настройки кастомизации живут в HKCU.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RegRoot {

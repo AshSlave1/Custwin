@@ -11,7 +11,7 @@ strict = true
 mypy_path = "src"
 # PySide6/selectolax не имеют полных стабов — честно глушим на границе импорта.
 [[tool.mypy.overrides]]
-module = ["PySide6.*", "selectolax.*", "custmgr_core"]
+module = ["PySide6.*", "selectolax.*", "veneer_core"]
 ignore_missing_imports = true
 
 [tool.ruff]

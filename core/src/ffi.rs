@@ -21,13 +21,13 @@ use crate::error::{CoreError, CoreResult};
 use crate::registry::RegRoot;
 use crate::snapshot;
 
-create_exception!(custmgr_core, CoreRegistryError, PyRuntimeError, "Ошибка реестра Windows");
-create_exception!(custmgr_core, CoreWinApiError, PyRuntimeError, "Ошибка WinAPI");
-create_exception!(custmgr_core, CoreCompatError, PyRuntimeError, "Несовместимость с системой");
-create_exception!(custmgr_core, CoreIoError, PyRuntimeError, "Ошибка файловой операции");
-create_exception!(custmgr_core, CoreValidationError, PyRuntimeError, "Некорректные входные данные");
-create_exception!(custmgr_core, CoreModuleUnavailableError, PyRuntimeError, "Модуль недоступен в этой сборке (честная деградация)");
-create_exception!(custmgr_core, CorePanicError, PyRuntimeError, "Перехваченная паника ядра");
+create_exception!(veneer_core, CoreRegistryError, PyRuntimeError, "Ошибка реестра Windows");
+create_exception!(veneer_core, CoreWinApiError, PyRuntimeError, "Ошибка WinAPI");
+create_exception!(veneer_core, CoreCompatError, PyRuntimeError, "Несовместимость с системой");
+create_exception!(veneer_core, CoreIoError, PyRuntimeError, "Ошибка файловой операции");
+create_exception!(veneer_core, CoreValidationError, PyRuntimeError, "Некорректные входные данные");
+create_exception!(veneer_core, CoreModuleUnavailableError, PyRuntimeError, "Модуль недоступен в этой сборке (честная деградация)");
+create_exception!(veneer_core, CorePanicError, PyRuntimeError, "Перехваченная паника ядра");
 
 fn to_py(e: CoreError) -> PyErr {
     match e {
@@ -76,7 +76,7 @@ fn report_to_py<'a>(py: Python<'a>, r: &applier::ApplyReport) -> PyResult<Bound<
 #[pyfunction]
 fn ping(py: Python<'_>) -> PyResult<String> {
     py.allow_threads(|| {
-        guard(|| Ok::<String, CoreError>(format!("custmgr-core {} жив", env!("CARGO_PKG_VERSION"))))
+        guard(|| Ok::<String, CoreError>(format!("veneer-core {} жив", env!("CARGO_PKG_VERSION"))))
     })
 }
 
@@ -275,13 +275,73 @@ fn apply_theme_file<'a>(py: Python<'a>, path: &str) -> PyResult<Bound<'a, pyo3::
     report_to_py(py, &r)
 }
 
-/// Сторонний .msstyles → честное CoreModuleUnavailableError (правило 7).
+/// Применить сторонний `.msstyles` (с включённым хуком темы).
 #[pyfunction]
-fn apply_unsigned_msstyles<'a>(py: Python<'a>, path: &str) -> PyResult<Bound<'a, pyo3::types::PyDict>> {
+#[pyo3(signature = (path, apply_flags=0, pack_flags=0))]
+fn apply_unsigned_msstyles<'a>(
+    py: Python<'a>,
+    path: &str,
+    apply_flags: u32,
+    pack_flags: u32,
+) -> PyResult<Bound<'a, pyo3::types::PyDict>> {
     let r = py.allow_threads(|| {
-        guard(|| applier::themes::NativeThemes.apply_unsigned_msstyles(std::path::Path::new(path)))
+        guard(|| {
+            crate::theme_hook::apply_msstyles(std::path::Path::new(path), apply_flags, pack_flags)
+        })
     })?;
     report_to_py(py, &r)
+}
+
+/// Состояние хука темы → словарь для UI.
+#[pyfunction]
+fn get_theme_hook_status(py: Python<'_>) -> PyResult<Bound<'_, pyo3::types::PyDict>> {
+    use pyo3::types::PyDict;
+    let st = py.allow_threads(|| guard(crate::theme_hook::hook_status))?;
+    let d = PyDict::new_bound(py);
+    d.set_item("loaded", st.loaded)?;
+    d.set_item("dll_installed", st.dll_installed)?;
+    d.set_item("dll_paths", &st.dll_paths)?;
+    d.set_item("ifeo_configured", st.ifeo_configured)?;
+    d.set_item("verifier_dlls", &st.verifier_dlls)?;
+    d.set_item("foreign_verifiers", &st.foreign_verifiers)?;
+    d.set_item("proxy_keys_configured", st.proxy_keys_configured)?;
+    d.set_item("proxy_keys_total", st.proxy_keys_total)?;
+    d.set_item("ready", st.is_ready())?;
+    d.set_item("summary", st.summary())?;
+    Ok(d)
+}
+
+/// Установить хук темы (нужны права администратора; DLL берутся из `source_dir`
+/// или ищутся рядом с приложением).
+#[pyfunction]
+#[pyo3(signature = (source_dir=None, replace_foreign=false))]
+fn install_theme_hook<'a>(
+    py: Python<'a>,
+    source_dir: Option<&str>,
+    replace_foreign: bool,
+) -> PyResult<Bound<'a, pyo3::types::PyDict>> {
+    let r = py.allow_threads(|| {
+        guard(|| {
+            crate::theme_hook::install_hook(source_dir.map(std::path::Path::new), replace_foreign)
+        })
+    })?;
+    report_to_py(py, &r)
+}
+
+/// Снять хук темы по снапшоту установки.
+#[pyfunction]
+fn uninstall_theme_hook<'a>(
+    py: Python<'a>,
+    install_snapshot: &str,
+) -> PyResult<Bound<'a, pyo3::types::PyDict>> {
+    let r = py.allow_threads(|| guard(|| crate::theme_hook::uninstall_hook(install_snapshot)))?;
+    report_to_py(py, &r)
+}
+
+/// Дописать трейлер подписи в `.msstyles` (id снапшота файла или None).
+#[pyfunction]
+fn fix_msstyles_signature(py: Python<'_>, path: &str) -> PyResult<Option<String>> {
+    py.allow_threads(|| guard(|| crate::theme_hook::ensure_signature(std::path::Path::new(path))))
 }
 
 /// Набор иконок .ip: пути внутри набора отсчитываются от каталога самого .ip.
@@ -345,6 +405,10 @@ pub fn register(py: Python<'_>, m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(apply_icon_pack, m)?)?;
     m.add_function(wrap_pyfunction!(apply_theme_file, m)?)?;
     m.add_function(wrap_pyfunction!(apply_unsigned_msstyles, m)?)?;
+    m.add_function(wrap_pyfunction!(get_theme_hook_status, m)?)?;
+    m.add_function(wrap_pyfunction!(install_theme_hook, m)?)?;
+    m.add_function(wrap_pyfunction!(uninstall_theme_hook, m)?)?;
+    m.add_function(wrap_pyfunction!(fix_msstyles_signature, m)?)?;
     m.add_function(wrap_pyfunction!(experimental_backup_system_dll, m)?)?;
     m.add_function(wrap_pyfunction!(experimental_create_restore_point, m)?)?;
     Ok(())

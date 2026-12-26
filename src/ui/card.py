@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -31,8 +32,8 @@ from packages.resolve import BUILDERS
 
 log = get(__name__)
 
-CARD_W = 240
-PREVIEW_H = 130
+CARD_W = 248
+PREVIEW_H = 136
 #: Лимит карточек на вкладку — UI не тормозит; если записей больше, под сеткой
 #: честная подпись «показаны первые N».
 CARDS_PER_TAB = 200
@@ -88,7 +89,7 @@ class CardWidget(QFrame):
         super().__init__(parent)
         self.item = item
         self.setObjectName("card")
-        self.setFixedSize(CARD_W, 300)
+        self.setFixedSize(CARD_W, 312)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -111,6 +112,9 @@ class CardWidget(QFrame):
         title = QLabel(item.title)
         title.setObjectName("cardTitle")
         title.setWordWrap(False)
+        title.setTextFormat(Qt.TextFormat.PlainText)
+        title.setToolTip(item.title)
+        title.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         blay.addWidget(title)
         desc = QLabel(item.description)
         desc.setObjectName("cardDesc")
@@ -121,12 +125,13 @@ class CardWidget(QFrame):
 
         meta_text = f"{strings.CARD_AUTHOR}: {item.author or '—'}  •  {item.source}"
         if item.version:
-            meta_text += f"  •  обновлено {item.version}"
+            meta_text += f"  •  {strings.CARD_UPDATED} {item.version}"
         meta = QLabel(meta_text)
         meta.setObjectName("cardMeta")
         blay.addWidget(meta)
 
         badge_row = QHBoxLayout()
+        badge_row.setSpacing(6)
         self._badge = QLabel(self._badge_text())
         self._badge.setObjectName(self._badge_style())
         badge_row.addWidget(self._badge)
@@ -159,12 +164,12 @@ class CardWidget(QFrame):
 
         # Hover-подъём: тень + лёгкий сдвиг (плавная анимация, без резких перерисовок).
         self._shadow = QGraphicsDropShadowEffect(self)
-        self._shadow.setBlurRadius(18)
+        self._shadow.setBlurRadius(22)
         self._shadow.setOffset(0, 2)
         self._shadow.setColor(Qt.GlobalColor.black)
         self.setGraphicsEffect(self._shadow)
         self._anim = QPropertyAnimation(self._shadow, b"offset")
-        self._anim.setDuration(140)
+        self._anim.setDuration(150)
 
         if item.preview_url:
             self._start_preview_load(item.preview_url)
@@ -287,7 +292,9 @@ class CardGrid(QScrollArea):
             empty = QLabel(strings.EMPTY_CATALOG)
             empty.setObjectName("emptyState")
             empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self._lay.addWidget(empty, 0, 0)
+            empty.setWordWrap(True)
+            # На всю ширину сетки: иначе пунктирная рамка сжимается в угол.
+            self._lay.addWidget(empty, 0, 0, 1, 4)
             return
         cols = 4
         shown = items[:CARDS_PER_TAB]

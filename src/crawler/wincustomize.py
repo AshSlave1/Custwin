@@ -36,7 +36,7 @@ class WinCustomizeCrawler(BaseCrawler):
                 r = await client.get(
                     BASE + section,
                     timeout=10,
-                    headers={"User-Agent": "Mozilla/5.0 CustMgr"},
+                    headers={"User-Agent": "Mozilla/5.0 Veneer"},
                 )
                 if r.status_code != 200:
                     continue

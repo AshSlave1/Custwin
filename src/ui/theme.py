@@ -3,36 +3,74 @@
 Системный режим: читаем AppsUseLightTheme ЧЕРЕЗ ЯДРО (в Python нет ctypes/winreg —
 это осознанно), а изменения отслеживаем опросом раз в 2 с: WM_SETTINGCHANGE без
 ctypes из Python не поймать, а честный polling через ядро — допустим и дёшев.
+
+Цвета: единый шаблон assets/qss/theme.qss с токенами @TOKEN@; значения дают
+палитры из ui/palettes.py (neon/aurora/ember/graphite × light/dark + акцент).
 """
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QIcon, QLinearGradient, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication
 
 from core import kernel
 from core.config import Config
 from core.logger import get
+from ui import palettes
 
 log = get(__name__)
 
 ASSETS_DIR = Path(__file__).resolve().parent.parent / "assets"
+_TEMPLATE_PATH = ASSETS_DIR / "qss" / "theme.qss"
+_TOKEN_RE = re.compile(r"@([A-Z0-9_]+)@")
 
 
-def load_qss(mode: str, accent: str) -> str:
-    """Загрузить QSS и подставить акцентный цвет (@ACCENT@)."""
-    path = ASSETS_DIR / "qss" / f"{mode}.qss"
-    if not path.exists():
-        log.warning("QSS не найден: %s", path)
+def load_qss(mode: str, accent: str, palette: str | None = None) -> str:
+    """Собрать QSS: шаблон + токены палитры для режима (mode: light|dark)."""
+    if not _TEMPLATE_PATH.exists():
+        log.warning("QSS-шаблон не найден: %s", _TEMPLATE_PATH)
         return ""
-    return path.read_text(encoding="utf-8").replace("@ACCENT@", accent)
+    template = _TEMPLATE_PATH.read_text(encoding="utf-8")
+    values = palettes.tokens(palette, mode, accent)
+
+    def repl(match: re.Match[str]) -> str:
+        key = match.group(1)
+        if key in values:
+            return values[key]
+        log.warning("неизвестный токен QSS: @%s@", key)
+        return match.group(0)
+
+    return _TOKEN_RE.sub(repl, template)
 
 
-def apply_theme(app: QApplication, mode: str, accent: str) -> None:
+def apply_theme(app: QApplication, mode: str, accent: str, palette: str | None = None) -> None:
     """Применить тему ко всему приложению (mode: light|dark)."""
-    app.setStyleSheet(load_qss(mode, accent))
+    app.setStyleSheet(load_qss(mode, accent, palette))
+
+
+def swatch_icon(palette_key: str, mode: str = "dark", size: int = 14) -> QIcon:
+    """Круглый градиентный значок палитры для выпадающего списка."""
+    pal = palettes.get(palette_key)
+    dark = mode != "light"
+    c1 = QColor(pal.accent_dark if dark else pal.accent_light)
+    c2 = QColor(pal.accent2_dark if dark else pal.accent2_light)
+    pm = QPixmap(size * 2, size * 2)
+    pm.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pm)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing)
+    grad = QLinearGradient(0, 0, size * 2, size * 2)
+    grad.setColorAt(0.0, c1)
+    grad.setColorAt(1.0, c2)
+    p.setBrush(grad)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.drawEllipse(QRectF(1, 1, size * 2 - 2, size * 2 - 2))
+    p.end()
+    pm.setDevicePixelRatio(2.0)
+    return QIcon(pm)
 
 
 class SystemThemeWatcher:

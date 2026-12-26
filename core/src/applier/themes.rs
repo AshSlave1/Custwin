@@ -1,30 +1,22 @@
-//! Темы — ОПЦИОНАЛЬНЫЙ модуль, две части:
+//! Темы — две части:
 //!
 //! (а) Штатные .theme (обязательная часть): .theme — это INI-файл с секциями
 //!     [VisualStyles], [Control Panel\Colors], [Control Panel\Desktop] (обои),
-//!     [AppEvents] (звуки). CustMgr парсит его и применяет секции СВОИМИ
+//!     [AppEvents] (звуки). Veneer парсит его и применяет секции СВОИМИ
 //!     средствами (wallpaper/accents-механизмы) — полностью нативно.
 //!     Установка файлов в %SystemRoot%\Resources\Themes — при наличии прав
 //!     администратора, иначе честная ошибка.
 //!
-//! (б) Сторонние неподписанные .msstyles — принцип решения из открытых проектов
-//!     (SecureUxTheme, MIT) письменно описан в docs/THEMES.md и ниже; в этой
-//!     сборке реализован контракт `ThemesProvider` + честная заглушка (правило 7).
-//!
-//! ПОЧЕМУ ЗАГЛУШКА (честно): штатный механизм принимает только подписанные
-//! Microsoft .msstyles. SecureUxTheme решает это двумя способами:
-//!   1. ApplyFromMemory — внедрение кода в процесс explorer с перехватом
-//!      uxtheme!OpenThemeData, чтобы подсунуть неподписанный стиль в память;
-//!   2. патч проверки подписи в файле uxtheme.dll на диске.
-//! Оба способа нарушают политику CustMgr: (1) — инъекция в чужой процесс
-//! (запрещена архитектурой, Python даже не имеет такого API), (2) — модификация
-//! WRP-файла (разрешена только для иконок, правило 5, и только с бэкапом и
-//! точкой восстановления). Поэтому: контракт + заглушка + бейдж в UI
-//! «применение сторонних стилей недоступно в этой сборке», без имитации.
+//! (б) Сторонние неподписанные .msstyles — работают через хук темы
+//!     (`crate::theme_hook`): форк SecureUxTheme v4 под нашими именами DLL
+//!     грузится в winlogon и снимает контроль подписи стилей, а сам стиль
+//!     применяется штатным `IThemeManager2::AddAndSelectTheme`. Пока хук не
+//!     установлен и не загружен — честная ошибка с инструкцией, без имитации.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::error::{CoreError, CoreResult};
+use crate::theme_hook;
 
 use super::ApplyReport;
 
@@ -222,21 +214,17 @@ impl ThemesProvider for NativeThemes {
     }
 
     fn apply_unsigned_msstyles(&self, msstyles: &Path) -> CoreResult<ApplyReport> {
-        // Правило 7: честная заглушка вместо имитации. Путь принимается, чтобы
-        // UI мог показать его в сообщении об ошибке.
-        Err(CoreError::ModuleUnavailable(format!(
-            "{} (файл: {})",
-            unsigned_msstyles_message(),
-            msstyles.display()
-        )))
+        // Полный путь: валидация → трейлер подписи → хук → COM IThemeManager2.
+        // Если хук не загружен — честная ошибка с инструкцией (см. theme_hook).
+        theme_hook::apply_msstyles(msstyles, 0, 0)
     }
 }
 
-/// Единое честное сообщение о недоступности сторонних стилей (виден в UI).
+/// Сообщение о том, что нужно для сторонних стилей (виден в UI).
 pub fn unsigned_msstyles_message() -> &'static str {
-    "применение сторонних .msstyles недоступно в этой сборке: требует инъекции \
-     в explorer или патча WRP-файла uxtheme.dll, что запрещено политикой \
-     безопасности CustMgr (см. docs/THEMES.md)"
+    "сторонним .msstyles нужен включённый хук темы Veneer: один раз установить \
+     (нужны права администратора) и перезагрузиться, после чего стили применяются \
+     в один клик (см. docs/THEMES.md)"
 }
 
 fn is_system_style(p: &str) -> bool {
@@ -302,8 +290,10 @@ mod tests {
     }
 
     #[test]
-    fn unsigned_msstyles_is_honest() {
+    fn unsigned_msstyles_rejects_non_pe_file() {
+        // Не-PE файл отсекается валидацией до любых изменений системы —
+        // поведение одинаково на Windows и в дев-сборке на другой ОС.
         let r = NativeThemes.apply_unsigned_msstyles(Path::new("C:\\x\\dark.msstyles"));
-        assert!(matches!(r, Err(CoreError::ModuleUnavailable(_))));
+        assert!(matches!(r, Err(CoreError::Validation(_))));
     }
 }

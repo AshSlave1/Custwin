@@ -1,16 +1,17 @@
-"""Конфигурация и константы путей CustMgr.
+"""Конфигурация и константы путей Veneer.
 
-Правило 6: токены — ТОЛЬКО из config.json (создаётся в %LOCALAPPDATA%\\CustMgr),
+Правило 6: токены — ТОЛЬКО из config.json (создаётся в %LOCALAPPDATA%\\Veneer),
 никогда не в коде. GitHub-токен опционален: API работает и без него (лимиты ниже).
 """
 from __future__ import annotations
 
 import json
 import os
+import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-APP_NAME = "CustMgr"
+APP_NAME = "Veneer"
 
 #: Корневая рабочая папка приложения (вне её Python в системные файлы не пишет).
 BASE_DIR: Path = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / APP_NAME
@@ -39,7 +40,10 @@ class Config:
 
     github_token: str = ""  # опционально; пустая строка = без токена
     theme_mode: str = "system"  # "light" | "dark" | "system"
-    accent_color: str = "#0078D7"  # стартовый акцент = дефолт Windows 10
+    accent_color: str = ""  # "" = акцент берётся из палитры; иначе hex #RRGGBB
+    palette: str = "neon"  # neon | aurora | ember | graphite (ui/palettes.py)
+    language: str = "system"  # "system" | "ru" | "en" (assets/strings.py)
+    check_updates: bool = True  # тихая проверка обновлений при старте
     experimental_icons: bool = False  # правило 5: выключено по умолчанию
     sources: SourcesConfig = field(default_factory=SourcesConfig)
 
@@ -48,6 +52,34 @@ def ensure_dirs() -> None:
     """Создать рабочие папки (идемпотентно)."""
     for p in (BASE_DIR, LOGS_DIR, SNAPSHOTS_DIR, DOWNLOADS_DIR):
         p.mkdir(parents=True, exist_ok=True)
+
+
+def resolve_language(setting: str, system_locale: str) -> str:
+    """Язык интерфейса по настройке и системной локали: всегда «ru» или «en».
+
+    setting — значение из config.json («system» | «ru» | «en»); system_locale —
+    имя локали Qt (`QLocale.system().name()`, например "ru_RU" или "en_US").
+    Русская локаль → русский интерфейс, любая другая → английский: язык
+    по умолчанию не должен быть чужим для англоязычной системы.
+    """
+    if setting in ("ru", "en"):
+        return setting
+    return "ru" if system_locale.lower().startswith("ru") else "en"
+
+
+#: Старый дефолт Windows 10 — не считаем выбором пользователя (палитры дают свой).
+LEGACY_ACCENT = "#0078D7"
+_HEX_RE = re.compile(r"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$")
+
+
+def _clean_accent(value: object) -> str:
+    """Акцент из конфига: валидный hex или "" (тогда цвет берётся из палитры)."""
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    acc = value.strip()
+    if acc.upper() == LEGACY_ACCENT:
+        return ""
+    return acc if _HEX_RE.match(acc) else ""
 
 
 def load() -> Config:
@@ -70,6 +102,12 @@ def load() -> Config:
         cfg = Config(sources=sources, **known)
         if cfg.theme_mode not in ("light", "dark", "system"):
             cfg.theme_mode = "system"
+        if cfg.palette not in ("neon", "aurora", "ember", "graphite"):
+            cfg.palette = "neon"
+        if cfg.language not in ("system", "ru", "en"):
+            cfg.language = "system"
+        cfg.check_updates = bool(cfg.check_updates)
+        cfg.accent_color = _clean_accent(cfg.accent_color)
         return cfg
     except (json.JSONDecodeError, TypeError, OSError) as e:
         # Повреждённый конфиг не должен ронять приложение.

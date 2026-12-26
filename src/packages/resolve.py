@@ -23,6 +23,7 @@ from typing import Any
 
 import httpx
 
+from assets import strings
 from catalog.models import CatalogItem
 from core import config
 from downloader.downloader import DownloadError, download, safe_extract, validate_package_contents
@@ -46,7 +47,8 @@ class ResolvedPackage:
     files: list[Path] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     source_dir: Path = field(default_factory=Path)
-    #: Пакет содержит только .msstyles (ядро откажет по политике) — для совместимости.
+    #: Пакет содержит только .msstyles — стиль применится через хук темы;
+    #: флаг нужен проверке совместимости и UI.
     is_msstyles: bool = False
 
 
@@ -111,9 +113,9 @@ async def _fetch(
             return
         if total > 0:
             pct = int(done * 100 / total)
-            progress(f"Скачивание пакета: {pct}%")
+            progress(f"{strings.PIPELINE_DOWNLOAD_PREFIX}{pct}%")
         else:
-            progress(f"Скачивание пакета: {done // 1024} КБ")
+            progress(f"{strings.PIPELINE_DOWNLOAD_PREFIX}{done // 1024}{strings.PIPELINE_DOWNLOAD_KB}")
 
     async with httpx.AsyncClient(transport=transport, follow_redirects=True) as client:
         return await download(client, url, staging, progress_cb=on_bytes)
@@ -157,7 +159,7 @@ def resolve_item(
     if files is None:
         pkg_dir.mkdir(parents=True, exist_ok=True)
         if progress is not None:
-            progress("Подготовка пакета")
+            progress(strings.PIPELINE_PREPARE)
         try:
             archive = asyncio.run(_fetch(item.download_url, pkg_dir, transport, progress, cancel))
         except DownloadError as e:
@@ -165,7 +167,7 @@ def resolve_item(
         except httpx.HTTPError as e:
             raise PackageError(f"сеть недоступна: {e}") from e
         if progress is not None:
-            progress("Распаковка пакета")
+            progress(strings.PIPELINE_UNPACK)
         try:
             files = _unpack(archive, pkg_dir)
             ok, reason = validate_package_contents(files, item.category)
@@ -176,7 +178,7 @@ def resolve_item(
         _write_manifest(pkg_dir, files)
 
     if progress is not None:
-        progress("Разбор содержимого пакета")
+        progress(strings.PIPELINE_PARSE)
     payload, warnings = builder(pkg_dir, files, item)
     if not payload:
         hint = " ".join(warnings) if warnings else ""
@@ -185,8 +187,8 @@ def resolve_item(
             + (f". {hint}" if hint else "")
         )
 
-    # Признак «только .msstyles» — для проверки совместимости, а не для вызова ядра:
-    # kernel.apply получает payload без служебных ключей.
+    # Признак «только .msstyles»: оркестратор его читает и передаёт в ядро
+    # отдельным путём (apply_unsigned_msstyles через хук темы), а не ключом payload.
     is_msstyles = bool(payload.pop("is_msstyles", False))
 
     return ResolvedPackage(

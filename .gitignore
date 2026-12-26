@@ -16,6 +16,7 @@ venv/
 # ── Сборка/дистрибутивы ──────────────────────────────
 dist/
 build/
+native/build/
 *.whl
 *.pyd
 *.spec.bak
