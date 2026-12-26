@@ -1,0 +1,37 @@
+# ── Rust ──────────────────────────────────────────────
+target/
+**/*.rs.bk
+Cargo.lock.bak
+
+# ── Python ────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# ── Сборка/дистрибутивы ──────────────────────────────
+dist/
+build/
+*.whl
+*.pyd
+*.spec.bak
+
+# ── Данные приложения (снапшоты, логи, конфиг с токенами) ──
+snapshots/
+logs/
+journal.jsonl
+config.json
+catalog.sqlite3*
+yandex_folders.txt
+yandex_scanned.txt
+build_log.txt
+
+# ── ОС/редакторы ──────────────────────────────────────
+Thumbs.db
+.DS_Store
+.idea/
+.vscode/

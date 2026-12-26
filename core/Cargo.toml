@@ -1,0 +1,38 @@
+[package]
+name = "custmgr-core"
+version = "0.1.0"
+edition = "2021"
+description = "Системное ядро CustMgr: реестр, WinAPI, снапшоты, применение и откат (Windows 10)"
+license = "MIT"
+rust-version = "1.75"
+
+[lib]
+# rlib — для cargo test, cdylib — для PyO3-модуля, импортируемого из Python.
+name = "custmgr_core"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+pyo3 = { version = "0.22", features = ["extension-module", "abi3-py311"] }
+# Выбор версии windows: 0.58 — последняя стабильная на момент написания с нужными
+# подмодулями (Wdk_System_SystemServices для RtlGetVersion и т.д.).
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Wdk_System_SystemServices",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_Shell",
+    "Win32_System_Com",
+    "Win32_System_Restore",
+] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "1"
+base64 = "0.22"
+sha2 = "0.10"
+hex = "0.4"
+
+[profile.release]
+lto = true
+strip = "symbols"

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xml:lang="en-US">
+  <id>tag:github.com,2008:https://github.com/example/fluent-dark/releases</id>
+  <link type="text/html" rel="alternate" href="https://github.com/example/fluent-dark/releases"/>
+  <link type="application/atom+xml" rel="self" href="https://github.com/example/fluent-dark/releases.atom"/>
+  <title>Release notes from fluent-dark</title>
+  <updated>2026-01-01T00:00:00Z</updated>
+  <entry>
+    <id>tag:github.com,2008:Repository/123456789/v2.1</id>
+    <updated>2026-01-01T00:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/example/fluent-dark/releases/tag/v2.1"/>
+    <title>Fluent Dark 2.1</title>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Repository/123456789/v2.0</id>
+    <updated>2025-06-01T00:00:00Z</updated>
+    <link rel="alternate" type="text/html" href="https://github.com/example/fluent-dark/releases/tag/v2.0"/>
+    <title>Fluent Dark 2.0</title>
+  </entry>
+</feed>

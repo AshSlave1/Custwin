@@ -1,0 +1,17 @@
+# Сборка PyO3-модуля через maturin: `maturin develop` (dev) / `maturin build --release` (wheel).
+[build-system]
+requires = ["maturin>=1.5,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "custmgr-core"
+version = "0.1.0"
+description = "Rust-ядро CustMgr (PyO3): реестр, WinAPI, снапшоты, применение и откат"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+
+[tool.maturin]
+# Имя Python-модуля: import custmgr_core
+module-name = "custmgr_core"
+# Собираем только Rust-крейт, Python-обвязка живёт в ../src и не пакуется в wheel.
+features = ["pyo3/extension-module"]

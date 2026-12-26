@@ -1,0 +1,9 @@
+{
+  "tag_name": "v2.1",
+  "name": "Fluent Dark 2.1",
+  "assets": [
+    {"name": "FluentDark-src.zip", "browser_download_url": "https://github.com/example/fluent-dark/releases/download/v2.1/FluentDark-src.zip"},
+    {"name": "FluentDark-22H2.zip", "browser_download_url": "https://github.com/example/fluent-dark/releases/download/v2.1/FluentDark-22H2.zip"},
+    {"name": "preview.png", "browser_download_url": "https://github.com/example/fluent-dark/releases/download/v2.1/preview.png"}
+  ]
+}

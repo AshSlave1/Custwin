@@ -1,0 +1,23 @@
+# Корневой pyproject: настройки тестов/линтеров Python-оболочки.
+# (Сборка Rust-ядра настраивается отдельно в core/pyproject.toml.)
+
+[tool.pytest.ini_options]
+testpaths = ["tests/python"]
+pythonpath = ["src"]
+addopts = "-q"
+
+[tool.mypy]
+strict = true
+mypy_path = "src"
+# PySide6/selectolax не имеют полных стабов — честно глушим на границе импорта.
+[[tool.mypy.overrides]]
+module = ["PySide6.*", "selectolax.*", "custmgr_core"]
+ignore_missing_imports = true
+
+[tool.ruff]
+line-length = 110
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]
