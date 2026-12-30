@@ -15,8 +15,10 @@ from catalog.models import CatalogItem
 from catalog.os_target import parse_os_target
 from crawler.base import BaseCrawler
 
+#: Расширения — длинные раньше коротких, и после расширения граница: иначе
+#: `theme` съест начало `themepack`.
 ATTACHMENT_RE = re.compile(
-    r"https?://[^\s\"']+\.(zip|7z|theme|themepack|cur|ani|wav|ip)(\?[^\s\"']*)?",
+    r"https?://[^\s\"']+\.(themepack|theme|zip|7z|cur|ani|wav|ip)(?=[?#\s\"']|$)(\?[^\s\"']*)?",
     re.IGNORECASE,
 )
 

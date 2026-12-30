@@ -112,6 +112,15 @@ pub fn create_snapshot_lenient(
     create_snapshot_impl(description, category, reg_paths, files, true)
 }
 
+fn registry_missing(e: &CoreError) -> bool {
+    match e {
+        CoreError::Registry { code, .. } | CoreError::WinApi { code, .. } => {
+            matches!(code, 2 | 3 | 259)
+        }
+        _ => false,
+    }
+}
+
 fn create_snapshot_impl(
     description: &str,
     category: &str,
@@ -133,7 +142,7 @@ fn create_snapshot_impl(
         };
         let dump = match registry::dump_tree(*root, path) {
             Ok(d) => d,
-            Err(CoreError::Registry { code, .. }) if lenient && matches!(code, 2 | 3) => {
+            Err(e) if lenient && registry_missing(&e) => {
                 // Ветки ещё нет — фиксируем «пусто»: откат удалит её целиком.
                 KeyDump { path: path.clone(), values: Default::default(), subkeys: Vec::new() }
             }
@@ -261,6 +270,12 @@ pub fn restore_snapshot(id: &str) -> CoreResult<RestoreReport> {
             }
         }
     }
+
+    // Живое обновление оболочки: восстановление реестра и файлов само экран не
+    // перерисовывает (курсоры и обои читаются только по WM_SETTINGCHANGE).
+    // Сбой оповещения откат не отменяет — элементы уже восстановлены.
+    let _ = crate::applier::refresh_after_restore(&meta.category);
+
     Ok(report)
 }
 
@@ -272,4 +287,98 @@ fn copy_verified(backup: &Path, dest: &Path) -> CoreResult<()> {
     }
     std::fs::write(dest, &data)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn stamp_id_is_sortable_and_containsmillis() {
+        let t = SystemTime::UNIX_EPOCH + Duration::from_millis(1_700_000_000_123);
+        assert_eq!(stamp_id(t), "s-1700000000-123");
+        assert!(stamp_id(t) < stamp_id(t + Duration::from_millis(1)));
+    }
+
+    #[test]
+    fn snapshot_meta_serde_roundtrip() {
+        let meta = SnapshotMeta {
+            id: "s-1-001".into(),
+            description: "курсоры: Fluent".into(),
+            category: "cursors".into(),
+            created_at: "unix:1".into(),
+            entries: vec![
+                SnapshotEntry::Registry {
+                    root: "HKCU".into(),
+                    dump: KeyDump {
+                        path: r"Control Panel\Cursors".into(),
+                        values: Default::default(),
+                        subkeys: vec![],
+                    },
+                },
+                SnapshotEntry::Files {
+                    backups: vec![FileBackup {
+                        original: r"C:\x\a.cur".into(),
+                        stored_as: "__absent__0".into(),
+                        sha256: String::new(),
+                    }],
+                },
+            ],
+        };
+        let json = serde_json::to_string(&meta).unwrap();
+        let back: SnapshotMeta = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.id, meta.id);
+        assert_eq!(back.entries.len(), 2);
+    }
+
+    #[test]
+    fn invalid_snapshot_id_is_rejected() {
+        for id in ["../evil", "a\\b", "C:evil", ".."] {
+            let err = load_snapshot(id).unwrap_err();
+            assert!(matches!(err, CoreError::Validation(_)), "id={id}");
+        }
+    }
+
+    #[test]
+    fn file_backup_roundtrip_without_registry() {
+        let base = std::env::temp_dir().join(format!(
+            "veneer-snapshot-test-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(SystemTime::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        std::fs::create_dir_all(&base).unwrap();
+        let prev = std::env::var_os("LOCALAPPDATA");
+        std::env::set_var("LOCALAPPDATA", &base);
+
+        let original = base.join("orig.bin");
+        std::fs::write(&original, b"old-content").unwrap();
+        let absent = base.join("absent.bin");
+
+        let meta = create_snapshot(
+            "test",
+            "wallpaper",
+            &[],
+            &[original.clone(), absent.clone()],
+        )
+        .expect("снапшот файлов создаётся");
+
+        // Меняем файл и создаём тот, которого не было до применения.
+        std::fs::write(&original, b"new-content").unwrap();
+        std::fs::write(&absent, b"created-by-applier").unwrap();
+
+        let report = restore_snapshot(&meta.id).expect("откат");
+        assert!(report.failures.is_empty(), "ошибки: {:?}", report.failures);
+        assert_eq!(std::fs::read(&original).unwrap(), b"old-content");
+        assert!(!absent.exists(), "файл, которого не было, должен быть удалён");
+
+        match prev {
+            Some(v) => std::env::set_var("LOCALAPPDATA", v),
+            None => std::env::remove_var("LOCALAPPDATA"),
+        }
+        let _ = std::fs::remove_dir_all(&base);
+    }
 }

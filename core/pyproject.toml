@@ -5,7 +5,7 @@ build-backend = "maturin"
 
 [project]
 name = "veneer-core"
-version = "0.2.0"
+version = "0.3.11"
 description = "Rust-ядро Veneer (PyO3): реестр, WinAPI, снапшоты, применение и откат"
 requires-python = ">=3.11"
 license = { text = "MIT" }

@@ -4,6 +4,9 @@
 прогон на реальных данных в `%LOCALAPPDATA%\Veneer`. Плюс живой прогон ApplyFlow
 на реальном пакете с откатом (раздел 5): применена схема курсоров `BlueArchive-Cursors`
 и откачена из снапшота, реестр и файлы вернулись к исходному состоянию.
+Повторный прогон 28.12.2026 после коммитов `210a6e5`, `eefcfd6`, `de57e1d` —
+см. раздел 6. QA-аудит 30.12.2026 — см. раздел 7; второй проход
+30.12.2026 (выход из приложения и стыки) — см. раздел 8.
 
 ## 1. Что прогнано
 
@@ -124,3 +127,155 @@
 Звуковой пакет `stalker-pda-sounds` (id 65) честно отклонён `resolve_item`:
 имена `.wav` не мапятся на системные события Windows — ограничение данных,
 не баг.
+
+## 6. Повторный прогон 28.12.2026
+
+После коммитов `210a6e5` (установленное + снятие в один клик), `eefcfd6`
+(конфиг источников, удаление мёртвых флагов) и `de57e1d` (локализация
+runtime-сообщений):
+
+| проверка | результат |
+|---|---|
+| `pytest tests/python -o addopts= -q` | 234 passed |
+| `ruff check src tests` | All checks passed |
+| `mypy --explicit-package-bases src` | Success, 46 файлов |
+| `cargo test --manifest-path core/Cargo.toml` | 33 passed (27 unit + 4 compat + 2 snapshot) |
+
+Новое в коде: карточка читает журнал и показывает «установлено» + «Снять»
+(`installed_state`/`current_install`, offscreen-тесты); откат снапшота
+перерисовывает оболочку; краулеры получают `telegram_channels`, `vk_group`,
+`vk_token`, `forum_sections` из `config.json`, ненастроенные источники
+пропускаются с пояснением в каталоге; `strings.kernel_message` рекурсивно
+переводит шаблоны и склеенные сообщения. Удалены неиспользуемые
+`experimental_icons` и дублирующая `fix_msstyles_signature` (`apply_msstyles`
+сам дописывает трейлер подписи, `theme_hook.rs:808`).
+
+## 7. QA-аудит 30.12.2026 (проход 1)
+
+Повторный проход по коду после закрытия 3.7–3.11. На момент прохода версия
+была поднята до 1.0.0; 30.12.2026 её пересмотрели на `0.3.11` (последняя
+закрытая точка плана — 3.11, `1.0.0` — после живых проверок раздела 4).
+Цель — реальные дефекты на стыках и молчаливые отказы, а не косметика.
+
+| проверка | результат |
+|---|---|
+| `pytest tests/python` (offscreen) | 344 passed (338 было + 6 регрессий) |
+| `ruff check src tests` | All checks passed |
+| `mypy --explicit-package-bases src` | Success, 52 файла |
+| `cargo test --manifest-path core/Cargo.toml` | 77 passed (68 + 4 + 3 + 2) |
+| `git diff --check` | чисто |
+| смоук окна offscreen (`MainWindow` → show → exec → close) | версия 1.0.0, 9 вкладок, код выхода 0 |
+| grep `TODO/FIXME/print(` в `src/` | только CLI-`print` в `core/migration.py` |
+| `dist/` | свежие `Veneer-1.0.0-win-x64-setup.exe` и `Veneer-v1.0.0-win-x64.zip`, в frozen-образе `strings.APP_VERSION == "1.0.0"` |
+
+Найдено и исправлено:
+
+- **Кривой `sources` в `config.json` сбрасывал весь конфиг.** `config.load()`
+  делал `SourcesConfig(**raw.pop("sources", {}))`; если `sources` был строкой,
+  списком, `null` или содержал неизвестный ключ, `TypeError` уходил в общий
+  `except` → конфиг заменялся дефолтами, а старый файл откладывался в `.bad`:
+  пользователь молча терял GitHub/VK-токен, тему и язык. Фикс: `_clean_sources`
+  разбирает раздел по полям (не-dict → дефолт, неизвестные ключи игнорируются,
+  «мусор» в числах/булевых/списках заменяется дефолтом). Заодно типы прочих
+  полей: `github_token`/`vk_group`/`vk_token` → строки, `telegram_channels` →
+  список строк (одиночная строка тоже понимается), `check_updates` —
+  булево/«yes/no/1/0», `catalog_source_filter` — строка.
+- **Утечка VK-токена в лог и в экспорт диагностики.** `httpx` на INFO пишет
+  полный URL, включая `access_token=…` из запроса `wall.get`; лог уходит в
+  хвост диагностики и автоотчёт. Фикс: `logger.mask_secrets_text` +
+  `_SecretMaskFilter` на обоих обработчиках (маскирует `access_token`, `token`,
+  `api_key`, `password`, `secret` в query), а `diagnostics._log_tail` маскирует
+  и старые строки, записанные до фикса.
+- **Не-UTF-8 файлы роняли чтение.** `page_cache._read_all` ловил только `OSError`
+  (не `UnicodeDecodeError`), `journal.read_all` и `yandex_disk._read_lines` —
+  тоже. Битый/чужой файл кэша, журнала или списка папок давал трейсбек в
+  обновлении/карточке вместо пустого результата. Фикс: `(OSError, ValueError)`.
+- **`error_hints.classify` путал категории.** Маркер `"http"` срабатывал на
+  любую ссылку в тексте (даже «не подходит: см. https://…» → «сетевая ошибка»),
+  а `.msstyles` перебивал явный отказ совместимости (подсказка про хук вместо
+  «пакет не подходит»). Фикс: вместо `"http"` — `\bhttp\s+[45]\d\d\b`; явный
+  `deny=True` → `compat`; маркеры совместимости проверяются раньше хука; хук с
+  упоминанием администратора остаётся админской ошибкой.
+- **`mirror_urls` падал на не-строках и не знал превью GitHub.** В
+  `sources.mirrors` мог оказаться не-строковый элемент (`tpl.replace` →
+  `AttributeError`), а `opengraph.githubassets.com` (превью карточек GitHub) не
+  зеркалился. Фикс: не-строки и шаблоны без `{url}` пропускаются, хост превью
+  добавлен в `_GITHUB_HOSTS`.
+
+Новые регрессии: `test_qa_regressions.py` +3 (кривой `sources`, типы полей,
+не-UTF-8 в кэше/журнале/списке папок), `test_error_hints.py` +1,
+`test_mirrors.py` +1 (и расширен хост-тест), `test_logger.py` +1 (маскировка
+секретов в файле лога и в `log_tail` диагностики), `test_diagnostics.py` +1.
+
+Осталось живым (раздел 4 дорожной карты): реальная сеть DA/VK/Telegram/форумов,
+включённые зеркала, хук тем, админ-права и перезагрузка, живой UI-прогон,
+автообновление 0.2.0 → 1.0, миграция БД, поведение без сети, скриншоты в
+`docs/`. Подпись кода — нет сертификата. Смоук с уничтожением окна без
+прогона цикла событий (`del w` до `app.exec()`) даёт `0xC0000409` — это
+артефакт offscreen-смоука, в боевом пути (`show → exec → close → quit`)
+выход 0.
+
+## 8. QA-аудит 30.12.2026 (проход 2: выход из приложения и стыки)
+
+Цель — краши при закрытии окна, висячие ссылки на удалённые объекты Qt и
+мелкие расхождения между кодом и текстами.
+
+| проверка | результат |
+|---|---|
+| `pytest tests/python` (offscreen) | 352 passed (344 + 8 регрессий) |
+| `ruff check src tests` | All checks passed |
+| `mypy --explicit-package-bases src` | Success, 53 файла |
+| `cargo test --manifest-path core/Cargo.toml` | 77 passed |
+| `git diff --check` | чисто |
+| смоук закрытия со slow-потоками (снапшоты, обновление, guard, пул превью) | код выхода 0 (до фикса — `0xC0000409`) |
+
+Найдено и исправлено:
+
+- **Краш при выходе с живым QThread (`0xC0000409`).** Окно/вкладки создавали
+  `QThread(self)` и в `closeEvent` ждали только часть потоков: поток
+  `SnapshotsTab`, тихая проверка обновлений и потоки, пережившие окно через
+  `_TaskGuard`, оставались работать, а Qt разрушал их вместе с C++-объектами
+  при выходе процесса. Фикс: общий модуль `ui/threads.py` — `TaskGuard`,
+  `is_running`, `wait_thread`, `wait_all`. Все QThread создаются без
+  родителя-виджета; `MainWindow.closeEvent` ждёт потоки окна, затем `wait_all`;
+  `main.py` после `app.exec()` ещё раз дренирует гарды (до 15 с);
+  `conftest.py` делает то же между тестами.
+- **`wait_all` не мог дождаться потока.** Остановка шла через сигнал
+  `worker.done → thread.quit`, а после остановки цикла событий отложенный
+  сигнал уже не доставлялся — поток крутился до разрушения процесса. Фикс:
+  `wait_all` вызывает `thread.quit()` напрямую перед `wait()`. Заодно в
+  `presets_tab`/`snapshots_tab`/`update_dialog` убрано двойное `deleteLater`
+  потока (его теперь делает только гард).
+- **Висячая ссылка на удалённый `QThread`.** Гард удалял поток по `finished`,
+  а окно/вкладка держали Python-ссылку; следующий `_start_crawl` или
+  `closeEvent` бросал `RuntimeError: Internal C++ object already deleted`.
+  Фикс: все проверки «работает ли» идут через `is_running()` (проверяет
+  `shiboken6.isValid`), `wait_thread()` игнорирует удалённый поток,
+  `_cleanup` гарда сам проверяет живучесть worker/thread перед `deleteLater`.
+- **`_open_folder` в снапшотах падал на недоступной папке.** `os.startfile` /
+  `xdg-open` без обработки ошибок. Фикс: `mkdir(parents=True)` и `try/except
+  OSError` с сообщением в строке статуса (`SNAPSHOTS_OPEN_FOLDER_FAILED`).
+- **Снятие карточки и «Откат последнего» показывали чужие тексты.**
+  `_on_remove_error` выбирал шаблон по `title` (при снятии карточки выходило
+  «Откат не выполнен»), а `_on_remove_done` всегда писал `CARD_REMOVED`/
+  `CARD_REMOVE_FAILED`, хотя `ROLLBACK_LAST_DONE` объявлен и не использовался.
+  Фикс: ветвление по `card is None` в обоих обработчиках.
+- **Устаревшие User-Agent.** В `availability/checker.py`, `crawler/github.py`
+  (JSON и HTML), `core/updater.py`, `wincustomize.py`, `telegram.py`,
+  `forums.py`, `deviantart.py` стояли `Veneer/0.1`, `Veneer-updater` и
+  `Mozilla/5.0 Veneer`. Фикс: `strings.USER_AGENT = f"Veneer/{APP_VERSION}"`
+  (в `_NOT_TRANSLATABLE`), все модули берут версию оттуда.
+- **Миграция БД знала только про `description`.** Старая БД без `source`,
+  `preview_url`, `os_target`, `source_status` падала уже на `executescript`
+  (индекс по `source`) или на первом запросе. Фикс: список
+  `_ITEM_COLUMN_MIGRATIONS` по всем колонкам `items`, индексы создаются после
+  добавления колонок.
+
+Новые регрессии: `tests/python/test_qa_close_flows.py` (8 тестов: дренаж
+гарда, `is_running`/`wait_thread` на удалённом потоке, оба шаблона снятия и
+отката, UA == `Veneer/{APP_VERSION}`, миграция «античной» БД, ошибка
+`_open_folder`), плюс autouse-дренаж потоков в `conftest.py`.
+
+Осталось живым (раздел 4) и открытым: окна настроек источников в UI нет
+(строка таблицы исправлена на `[ ]`), живые прогоны краулеров/зеркал/хука,
+админ-права и перезагрузка, автообновление, скриншоты в `docs/`, подпись кода.

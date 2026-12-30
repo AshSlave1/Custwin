@@ -28,7 +28,7 @@ pub struct SystemInfo {
     pub apps_use_light_theme: bool,
     /// Светлая тема СИСТЕМЫ/оболочки (SystemUsesLightTheme) — отдельная настройка!
     pub system_uses_light_theme: bool,
-    /// Это Windows 11 (build >= 22000): Veneer поддерживает только Windows 10.
+    /// Это Windows 11 (build >= 22000); матрица совместимости учитывает обе ОС.
     pub is_windows_11: bool,
 }
 
@@ -66,8 +66,9 @@ pub fn version_build(tag: &str) -> Option<u32> {
 /// * unknown → предупреждение + подтверждение;
 /// * контент СТАРЕЕ системы → «возможны артефакты» + явное подтверждение;
 /// * контент НОВЕЕ системы → ЗАПРЕТ;
-/// * DPI ≠ 100% → предупреждение для старых .msstyles;
-/// * Windows 11 → честный запрет.
+/// * DPI ≠ 100% → предупреждение для .msstyles;
+/// * Win10-only / Win11-only контент запрещён на чужом семействе;
+/// * контент Win10 на Win11 — предупреждение, общие версии сравниваются по build.
 pub fn assess(
     system_build: u32,
     is_windows_11: bool,
@@ -75,14 +76,13 @@ pub fn assess(
     dpi_percent: u32,
     is_msstyles: bool,
 ) -> CompatVerdict {
-    if is_windows_11 {
-        return CompatVerdict::Deny(
-            "Обнаружена Windows 11. Veneer поддерживает только Windows 10 — \
-             применение отклонено, чтобы не повредить систему."
-                .into(),
-        );
+    if is_windows_11 && system_build < 22000 {
+        return CompatVerdict::Warn(format!(
+            "Сборка {system_build} помечена как Windows 11, но ниже минимальной сборки 22000. \
+             Возможны ошибки определения совместимости."
+        ));
     }
-    if system_build < 18362 {
+    if !is_windows_11 && system_build < 18362 {
         return CompatVerdict::Warn(format!(
             "Сборка системы {system_build} старше минимально проверенной (1903/18362). \
              Возможны артефакты."
@@ -96,17 +96,25 @@ pub fn assess(
                 .into(),
         );
     }
-    // Семейства ("win10"/"win11") и эксклюзивные коды Win11 (23H2/24H2):
-    // контент для чужого семейства — жёсткий запрет без исключений.
+    // Семейства и эксклюзивные коды нельзя применять к чужой ОС.
     let upper = target.to_ascii_uppercase();
-    if matches!(upper.as_str(), "WIN11" | "23H2" | "24H2") {
+    let target_win11 = matches!(upper.as_str(), "WIN11" | "23H2" | "24H2");
+    if target_win11 != is_windows_11 && (target_win11 || upper == "WIN10") {
         return CompatVerdict::Deny(format!(
-            "Пакет предназначен для Windows 11 ({target}), ваша система — Windows 10 (build {system_build}). \
-             Контент для другого семейства Windows: применение запрещено."
+            "Пакет предназначен для {} ({target}), система — Windows {} (build {system_build}). \
+             Контент для другого семейства Windows: применение запрещено.",
+            if target_win11 { "Windows 11" } else { "Windows 10" },
+            if is_windows_11 { "11" } else { "10" },
         ));
     }
-    if upper == "WIN10" {
-        return CompatVerdict::Allow;
+    if target_win11 || upper == "WIN10" {
+        return if is_msstyles && dpi_percent != 100 {
+            CompatVerdict::Warn(format!(
+                "DPI = {dpi_percent}%: проверьте чёткость стиля после применения."
+            ))
+        } else {
+            CompatVerdict::Allow
+        };
     }
     match version_build(target) {
         Some(tb) if tb > system_build => CompatVerdict::Deny(format!(
@@ -257,8 +265,15 @@ mod tests {
     }
 
     #[test]
-    fn windows11_denied() {
-        assert!(matches!(assess(22631, true, "22H2", 100, false), CompatVerdict::Deny(_)));
+    fn windows11_supports_common_content() {
+        assert!(matches!(assess(22631, true, "22H2", 100, false), CompatVerdict::Warn(_)));
+        assert_eq!(assess(22631, true, "win11", 100, false), CompatVerdict::Allow);
+    }
+
+    #[test]
+    fn windows11_rejects_windows10_only_family_content() {
+        assert!(matches!(assess(19045, false, "win11", 100, false), CompatVerdict::Deny(_)));
+        assert!(matches!(assess(22631, true, "win10", 100, false), CompatVerdict::Deny(_)));
     }
 
     #[test]
@@ -279,6 +294,6 @@ mod tests {
         assert!(matches!(assess(19045, false, "win11", 100, false), CompatVerdict::Deny(_)));
         assert!(matches!(assess(19045, false, "24H2", 100, false), CompatVerdict::Deny(_)));
         assert_eq!(assess(19045, false, "win10", 100, false), CompatVerdict::Allow);
-        assert!(matches!(assess(19045, true, "win11", 100, true), CompatVerdict::Deny(_)));
+        assert!(matches!(assess(22631, true, "win11", 125, true), CompatVerdict::Warn(_)));
     }
 }

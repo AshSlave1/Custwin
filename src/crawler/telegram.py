@@ -10,6 +10,7 @@ import re
 import httpx
 from selectolax.lexbor import LexborHTMLParser
 
+from assets import strings
 from catalog.models import CatalogItem
 from catalog.os_target import parse_os_target
 from crawler.base import BaseCrawler
@@ -45,7 +46,7 @@ class TelegramCrawler(BaseCrawler):
                 r = await client.get(
                     f"https://t.me/s/{ch}",
                     timeout=10,
-                    headers={"User-Agent": "Mozilla/5.0 Veneer"},
+                    headers={"User-Agent": f"Mozilla/5.0 {strings.USER_AGENT}"},
                 )
                 if r.status_code != 200:
                     continue

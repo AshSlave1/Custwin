@@ -3,7 +3,9 @@
 """
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -26,8 +28,9 @@ from assets import strings
 from catalog.db import CatalogDb
 from catalog.models import CatalogItem
 from catalog.os_target import friendly_os
-from core import kernel
+from core import config, journal, kernel
 from core.logger import get
+from downloader.mirrors import mirror_urls
 from packages.resolve import BUILDERS
 
 log = get(__name__)
@@ -55,6 +58,54 @@ class _PreviewSignals(QObject):
 _LIVE_SIGNALS: set[_PreviewSignals] = set()
 
 
+#: Сколько файлов превью держим в локальном кэше: лишние (самые старые) удаляются.
+PREVIEW_CACHE_LIMIT = 200
+
+
+def preview_cache_path(url: str) -> Path:
+    """Файл локального кэша превью (детерминирован по URL)."""
+    digest = hashlib.sha1(url.encode("utf-8")).hexdigest()
+    return config.PREVIEW_CACHE_DIR / f"{digest}.img"
+
+
+def read_cached_preview(url: str) -> bytes | None:
+    """Прочитать превью из кэша, если оно там есть и не пустое."""
+    try:
+        data = preview_cache_path(url).read_bytes()
+    except OSError:
+        return None
+    return data or None
+
+
+def _prune_preview_cache() -> None:
+    """Оставить в кэше не больше PREVIEW_CACHE_LIMIT самых свежих файлов."""
+    try:
+        entries = sorted(
+            config.PREVIEW_CACHE_DIR.glob("*.img"), key=lambda p: p.stat().st_mtime
+        )
+    except OSError:
+        return
+    extra = len(entries) - PREVIEW_CACHE_LIMIT
+    for path in entries[: max(extra, 0)]:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def write_cached_preview(url: str, data: bytes) -> None:
+    """Положить превью в локальный кэш (ошибки записи не ломают карточку)."""
+    if not data:
+        return
+    path = preview_cache_path(url)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+    except OSError:
+        return
+    _prune_preview_cache()
+
+
 class PreviewRunnable(QRunnable):
     """Загрузка превью в общей очереди потоков (никаких ручных QThread)."""
 
@@ -63,17 +114,34 @@ class PreviewRunnable(QRunnable):
         self._url = url
         self._sig = signals
 
+    def _candidates(self) -> list[str]:
+        """Оригинал, затем зеркала GitHub — только если они включены в конфиге."""
+        candidates = [self._url]
+        try:
+            sources = config.load().sources
+        except Exception:  # битый конфиг не должен ломать карточку
+            return candidates
+        if getattr(sources, "mirrors_enabled", False):
+            candidates.extend(mirror_urls(self._url, sources.mirrors))
+        return candidates
+
     def run(self) -> None:
         _LIVE_SIGNALS.add(self._sig)
         try:
-            try:
-                with httpx.Client(timeout=8, follow_redirects=True) as c:
-                    r = c.get(self._url)
-                    if r.status_code == 200 and r.content:
-                        self._sig.done.emit(self._url, r.content)
-                        return
-            except httpx.HTTPError:
-                pass
+            cached = read_cached_preview(self._url)
+            if cached is not None:
+                self._sig.done.emit(self._url, cached)
+                return
+            for candidate in self._candidates():
+                try:
+                    with httpx.Client(timeout=8, follow_redirects=True) as c:
+                        r = c.get(candidate)
+                        if r.status_code == 200 and r.content:
+                            write_cached_preview(self._url, r.content)
+                            self._sig.done.emit(self._url, r.content)
+                            return
+                except httpx.HTTPError:
+                    continue
             self._sig.failed.emit(self._url)
         except RuntimeError:
             pass  # источник сигнала удалён при закрытии карточки — отчёт не нужен
@@ -84,6 +152,7 @@ class CardWidget(QFrame):
     """Одна карточка."""
 
     apply_clicked = Signal(object)
+    remove_clicked = Signal(object)
 
     def __init__(self, item: CatalogItem, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -135,6 +204,9 @@ class CardWidget(QFrame):
         self._badge = QLabel(self._badge_text())
         self._badge.setObjectName(self._badge_style())
         badge_row.addWidget(self._badge)
+        self._installed_badge = QLabel(strings.CARD_INSTALLED)
+        self._installed_badge.setObjectName("badgeInstalled")
+        badge_row.addWidget(self._installed_badge)
         badge_row.addStretch(1)
         filled = max(0, min(5, round(item.rating)))
         stars = QLabel("★" * filled + "☆" * (5 - filled))
@@ -142,23 +214,34 @@ class CardWidget(QFrame):
         badge_row.addWidget(stars)
         blay.addLayout(badge_row)
 
-        apply_btn = QPushButton(strings.CARD_APPLY)
-        apply_btn.setObjectName("primaryButton")
-        apply_btn.clicked.connect(lambda: self.apply_clicked.emit(self))
+        self._apply_btn = QPushButton(strings.CARD_APPLY)
+        self._apply_btn.setObjectName("primaryButton")
+        self._apply_btn.clicked.connect(lambda: self.apply_clicked.emit(self))
         if not item.download_url:
-            apply_btn.setEnabled(False)
-            apply_btn.setToolTip(strings.CARD_NO_PACKAGE)
+            self._apply_btn.setEnabled(False)
+            self._apply_btn.setToolTip(strings.CARD_NO_PACKAGE)
         elif item.category not in BUILDERS:
-            apply_btn.setEnabled(False)
-            apply_btn.setToolTip(strings.CARD_NO_PARSER)
+            self._apply_btn.setEnabled(False)
+            self._apply_btn.setToolTip(strings.CARD_NO_PARSER)
         elif not kernel.KERNEL_AVAILABLE or self._verdict_level() == "deny":
-            apply_btn.setEnabled(False)
-            apply_btn.setToolTip(
+            self._apply_btn.setEnabled(False)
+            self._apply_btn.setToolTip(
                 strings.CARD_BADGE_DENY
                 if self._verdict_level() == "deny"
                 else strings.HEADER_KERNEL_DOWN
             )
-        blay.addWidget(apply_btn)
+        self._remove_btn = QPushButton(strings.CARD_REMOVE)
+        self._remove_btn.setObjectName("dangerButton")
+        self._remove_btn.clicked.connect(lambda: self.remove_clicked.emit(self))
+        btn_row = QHBoxLayout()
+        btn_row.setContentsMargins(0, 0, 0, 0)
+        btn_row.setSpacing(6)
+        btn_row.addWidget(self._apply_btn, 1)
+        btn_row.addWidget(self._remove_btn, 1)
+        blay.addLayout(btn_row)
+        self._installed_snapshot: str | None = None
+        self._removing = False
+        self.refresh_state()
 
         lay.addWidget(body, 1)
 
@@ -173,6 +256,47 @@ class CardWidget(QFrame):
 
         if item.preview_url:
             self._start_preview_load(item.preview_url)
+
+    # ── состояние установки ─────────────────────────────────────────────────
+    def installed_entry(self) -> journal.JournalEntry | None:
+        """Запись журнала текущей установки этой карточки (None — не установлено)."""
+        if not kernel.KERNEL_AVAILABLE:
+            return None
+        state = journal.current_install(self.item.category)
+        if state is None or state.title != self.item.title:
+            return None
+        return state
+
+    def refresh_state(self) -> None:
+        """Показать «установлено» + «Снять», если эта карточка сейчас стоит в системе."""
+        state = self.installed_entry()
+        self._installed_snapshot = state.snapshot_id if state else None
+        self._installed_badge.setVisible(state is not None)
+        self._remove_btn.setVisible(state is not None)
+        self._apply_btn.setVisible(state is None)
+        if state is not None:
+            self._remove_btn.setEnabled(not self._removing)
+            self._remove_btn.setToolTip(
+                strings.CARD_INSTALLED_TOOLTIP.format(snapshot=state.snapshot_id)
+            )
+        else:
+            self._apply_btn.setEnabled(self._apply_enabled())
+
+    def set_removing(self, busy: bool) -> None:
+        """Пока идёт откат — кнопку «Снять» не жмём второй раз."""
+        self._removing = busy
+        if busy:
+            self._remove_btn.setEnabled(False)
+        else:
+            self.refresh_state()
+
+    def _apply_enabled(self) -> bool:
+        return bool(
+            self.item.download_url
+            and self.item.category in BUILDERS
+            and kernel.KERNEL_AVAILABLE
+            and self._verdict_level() != "deny"
+        )
 
     # ── совместимость ───────────────────────────────────────────────────────
     def _verdict_level(self) -> str:
@@ -257,12 +381,23 @@ class CardGrid(QScrollArea):
         category: str,
         db: CatalogDb,
         on_apply: Callable[[CardWidget], None],
+        on_remove: Callable[[CardWidget], None] | None = None,
+        view: dict[str, str] | None = None,
     ) -> None:
         super().__init__()
         self._category = category
         self._db = db
         self._on_apply = on_apply
+        self._on_remove = on_remove
+        self._cards: list[CardWidget] = []
         self._search = ""
+        #: Вид каталога (сортировка/фильтры 3.8); дефолты совпадают с Config.
+        view = view or {}
+        self._sort = view.get("sort", "rating")
+        self._os_filter = view.get("os", "any")
+        self._link_filter = view.get("link", "any")
+        self._source = view.get("source", "")
+        self._installed_filter = view.get("installed", "any")
         self._debounce = QTimer(self)
         self._debounce.setSingleShot(True)
         self._debounce.setInterval(200)
@@ -281,15 +416,80 @@ class CardGrid(QScrollArea):
         self._search = text
         self._debounce.start()
 
+    def set_view(
+        self,
+        *,
+        sort: str | None = None,
+        os_filter: str | None = None,
+        link_filter: str | None = None,
+        source: str | None = None,
+        installed_filter: str | None = None,
+    ) -> None:
+        """Сменить сортировку/фильтры вкладки и перестроить сетку."""
+        changed = False
+        for attr, value in (
+            ("_sort", sort),
+            ("_os_filter", os_filter),
+            ("_link_filter", link_filter),
+            ("_source", source),
+            ("_installed_filter", installed_filter),
+        ):
+            if value is not None and getattr(self, attr) != value:
+                setattr(self, attr, value)
+                changed = True
+        if changed:
+            self.reload()
+
+    def has_active_filters(self) -> bool:
+        """True, если включён хоть один фильтр (поиск не считается — он в строке)."""
+        return (
+            self._os_filter != "any"
+            or self._link_filter != "any"
+            or bool(self._source)
+            or self._installed_filter != "any"
+        )
+
+    def refresh_states(self) -> None:
+        """Перечитать статус «установлено» у всех карточек (после apply/rollback)."""
+        if self._installed_filter != "any":
+            # Состав сетки зависит от установленного: после apply/rollback
+            # карточка должна появиться/исчезнуть согласно фильтру.
+            self.reload()
+            return
+        for card in self._cards:
+            card.refresh_state()
+
     def _on_debounce(self) -> None:
         self.reload()
 
     def reload(self) -> None:
         """Перечитать каталог и перестроить сетку."""
         self._clear()
-        items = self._db.query(self._category, self._search)
+        installed: set[tuple[str, str]] = set()
+        if self._installed_filter != "any" and kernel.KERNEL_AVAILABLE:
+            try:
+                state = journal.installed_state()
+            except Exception as e:  # битый журнал не должен ронять сетку
+                log.warning("installed_state: %s", e)
+                state = {}
+            installed = {(cat, entry.title) for cat, entry in state.items()}
+        items = self._db.query(
+            self._category,
+            self._search,
+            sort=self._sort,
+            os_filter=self._os_filter,
+            link_filter=self._link_filter,
+            source=self._source,
+            installed_filter=self._installed_filter,
+            installed=installed,
+            os_family=kernel.os_family(),
+        )
         if not items:
-            empty = QLabel(strings.EMPTY_CATALOG)
+            empty = QLabel(
+                strings.EMPTY_CATALOG_FILTERED
+                if self._search or self.has_active_filters()
+                else strings.EMPTY_CATALOG
+            )
             empty.setObjectName("emptyState")
             empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
             empty.setWordWrap(True)
@@ -298,10 +498,14 @@ class CardGrid(QScrollArea):
             return
         cols = 4
         shown = items[:CARDS_PER_TAB]
+        self._cards = []
         for i, item in enumerate(shown):
             card = CardWidget(item)
             card.apply_clicked.connect(self._on_apply)
+            if self._on_remove is not None:
+                card.remove_clicked.connect(self._on_remove)
             self._lay.addWidget(card, i // cols, i % cols)
+            self._cards.append(card)
         if len(items) > len(shown):
             hint = QLabel(strings.CARDS_LIMIT.format(shown=len(shown), total=len(items)))
             hint.setObjectName("sectionHint")
@@ -310,6 +514,7 @@ class CardGrid(QScrollArea):
             self._lay.addWidget(hint, row, 0, 1, cols)
 
     def _clear(self) -> None:
+        self._cards = []
         while self._lay.count():
             child = self._lay.takeAt(0)
             if child is None:

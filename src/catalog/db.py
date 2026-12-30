@@ -11,9 +11,32 @@ import sqlite3
 from pathlib import Path
 
 from catalog.models import CatalogItem
+from catalog.os_target import OS_BOTH, OS_WIN10_ONLY, OS_WIN11_ONLY
 from core import config
 
-_SCHEMA = """
+#: Цели ОС, подходящие указанному семейству (фильтр по совместимой ОС).
+_OS_FILTER_TARGETS: dict[str, tuple[str, ...]] = {
+    "win10": tuple(sorted(OS_WIN10_ONLY | OS_BOTH)),
+    "win11": tuple(sorted(OS_WIN11_ONLY | OS_BOTH)),
+}
+
+#: Допустимые ключи сортировки и их SQL-выражения.
+_SORT_SQL: dict[str, str] = {
+    "rating": "rating DESC, added_at DESC",
+    "name": "title COLLATE NOCASE ASC, added_at DESC",
+    "added": "added_at DESC",
+    "source": "source COLLATE NOCASE ASC, title COLLATE NOCASE ASC",
+    "applicable": "(download_url != '') DESC, rating DESC, added_at DESC",
+}
+SORT_KEYS: frozenset[str] = frozenset({*_SORT_SQL, "compat"})
+OS_FILTERS: frozenset[str] = frozenset(config.CATALOG_OS_FILTERS)
+LINK_FILTERS: frozenset[str] = frozenset(config.CATALOG_LINK_FILTERS)
+
+
+def _placeholders(values: tuple[str, ...]) -> str:
+    return ",".join("?" for _ in values)
+
+_TABLES = """
 CREATE TABLE IF NOT EXISTS items (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     title         TEXT NOT NULL,
@@ -32,8 +55,6 @@ CREATE TABLE IF NOT EXISTS items (
     source_status TEXT NOT NULL DEFAULT 'ok',
     UNIQUE (source_url)
 );
-CREATE INDEX IF NOT EXISTS idx_items_category ON items (category);
-CREATE INDEX IF NOT EXISTS idx_items_source ON items (source);
 
 CREATE TABLE IF NOT EXISTS sources (
     name      TEXT PRIMARY KEY,
@@ -44,6 +65,27 @@ CREATE TABLE IF NOT EXISTS sources (
 );
 """
 
+_INDEXES = """
+CREATE INDEX IF NOT EXISTS idx_items_category ON items (category);
+CREATE INDEX IF NOT EXISTS idx_items_source ON items (source);
+"""
+
+
+#: Колонки items, которые могли отсутствовать в старых БД: (имя, DDL).
+_ITEM_COLUMN_MIGRATIONS: tuple[tuple[str, str], ...] = (
+    ("source", "TEXT NOT NULL DEFAULT ''"),
+    ("download_url", "TEXT NOT NULL DEFAULT ''"),
+    ("preview_url", "TEXT NOT NULL DEFAULT ''"),
+    ("description", "TEXT NOT NULL DEFAULT ''"),
+    ("os_target", "TEXT NOT NULL DEFAULT 'unknown'"),
+    ("version", "TEXT NOT NULL DEFAULT ''"),
+    ("author", "TEXT NOT NULL DEFAULT ''"),
+    ("license", "TEXT NOT NULL DEFAULT ''"),
+    ("rating", "REAL NOT NULL DEFAULT 0"),
+    ("added_at", "REAL NOT NULL DEFAULT 0"),
+    ("source_status", "TEXT NOT NULL DEFAULT 'ok'"),
+)
+
 
 class CatalogDb:
     """Обёртка соединения (одно соединение на объект; WAL)."""
@@ -53,11 +95,15 @@ class CatalogDb:
         self._conn = sqlite3.connect(str(path or config.DB_PATH))
         self._conn.row_factory = sqlite3.Row
         self._conn.execute("PRAGMA journal_mode=WAL")
-        self._conn.executescript(_SCHEMA)
-        # Миграция для БД, созданных до добавления description.
+        self._conn.executescript(_TABLES)
+        # Миграция для БД, созданных старыми версиями: досыпаем любые
+        # недостающие колонки (description, preview_url, os_target и т.д.).
         cols = {row["name"] for row in self._conn.execute("PRAGMA table_info(items)")}
-        if "description" not in cols:
-            self._conn.execute("ALTER TABLE items ADD COLUMN description TEXT NOT NULL DEFAULT ''")
+        for name, ddl in _ITEM_COLUMN_MIGRATIONS:
+            if name not in cols:
+                self._conn.execute(f"ALTER TABLE items ADD COLUMN {name} {ddl}")
+        # Индексы — после миграции: старые БД могли не иметь колонки source.
+        self._conn.executescript(_INDEXES)
         # Старые версии краулера GitHub писали в download_url ссылку на README.md —
         # это не пакет: обнуляем, чтобы карточка честно стала неактивной.
         self._conn.execute(
@@ -104,8 +150,22 @@ class CatalogDb:
         search: str = "",
         only_available: bool = False,
         limit: int = 500,
+        *,
+        sort: str = "rating",
+        os_filter: str = "any",
+        link_filter: str = "any",
+        source: str = "",
+        installed_filter: str = "any",
+        installed: set[tuple[str, str]] | None = None,
+        os_family: str = "win10",
     ) -> list[CatalogItem]:
-        """Поиск карточек с фильтром по вкладке и тексту."""
+        """Поиск карточек с фильтрами вкладки, текста, ОС, ссылки, источника и установки.
+
+        `sort` — один из `SORT_KEYS`; `os_filter` — `any`/`win10`/`win11`;
+        `link_filter` — `any`/`with`/`without`; `installed_filter` —
+        `any`/`yes`/`no` (пары `(category, title)` из журнала). `os_family` —
+        текущее семейство системы для сортировки по совместимости.
+        """
         sql = "SELECT * FROM items WHERE 1=1"
         args: list[object] = []
         if category:
@@ -116,7 +176,39 @@ class CatalogDb:
             args += [f"%{search}%", f"%{search}%"]
         if only_available:
             sql += " AND source_status = 'ok'"
-        sql += " ORDER BY rating DESC, added_at DESC LIMIT ?"
+        if source:
+            sql += " AND source = ?"
+            args.append(source)
+        if os_filter in _OS_FILTER_TARGETS:
+            targets = _OS_FILTER_TARGETS[os_filter]
+            sql += " AND os_target IN (" + _placeholders(targets) + ")"
+            args += list(targets)
+        if link_filter == "with":
+            sql += " AND download_url != ''"
+        elif link_filter == "without":
+            sql += " AND download_url = ''"
+        if installed_filter in ("yes", "no"):
+            pairs = sorted(installed or set())
+            if pairs:
+                clause = " OR ".join("(category = ? AND title = ?)" for _ in pairs)
+                negate = "NOT " if installed_filter == "no" else ""
+                sql += f" AND {negate}({clause})"
+                for cat, title in pairs:
+                    args += [cat, title]
+            elif installed_filter == "yes":
+                return []
+        if sort == "compat" and os_family in _OS_FILTER_TARGETS:
+            targets = _OS_FILTER_TARGETS[os_family]
+            placeholders = _placeholders(targets)
+            sql += (
+                " ORDER BY CASE WHEN os_target IN (" + placeholders + ") THEN 0 "
+                "WHEN os_target = 'unknown' THEN 2 ELSE 1 END, "
+                "rating DESC, added_at DESC"
+            )
+            args += list(targets)
+        else:
+            sql += " ORDER BY " + _SORT_SQL.get(sort, _SORT_SQL["rating"])
+        sql += " LIMIT ?"
         args.append(limit)
         cur = self._conn.execute(sql, args)
         return [self._row_to_item(r) for r in cur.fetchall()]
@@ -125,6 +217,16 @@ class CatalogDb:
         """Количество карточек по категориям (для бейджей вкладок)."""
         cur = self._conn.execute("SELECT category, COUNT(*) c FROM items GROUP BY category")
         return {row["category"]: row["c"] for row in cur.fetchall()}
+
+    def sources(self, category: str | None = None) -> list[str]:
+        """Имена источников в каталоге (для фильтра по источнику)."""
+        sql = "SELECT DISTINCT source FROM items WHERE source != ''"
+        args: list[object] = []
+        if category:
+            sql += " AND category = ?"
+            args.append(category)
+        sql += " ORDER BY source COLLATE NOCASE ASC"
+        return [str(row["source"]) for row in self._conn.execute(sql, args).fetchall()]
 
     @staticmethod
     def _row_to_item(r: sqlite3.Row) -> CatalogItem:

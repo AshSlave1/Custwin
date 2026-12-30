@@ -11,7 +11,8 @@ use crate::error::{CoreError, CoreResult};
 use crate::registry::{self, RegRoot, RegValue};
 use crate::snapshot;
 
-use super::{broadcast_setting_change, ApplyReport};
+use super::scope::{self, reg_path};
+use super::{ApplyReport, Target};
 
 const ADVANCED_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced";
 const PERSONALIZE_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -27,37 +28,68 @@ pub fn known_tweak(name: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
-/// Применить один нативный твик (значение DWORD). Снапшот ветки — ДО записи.
-pub fn apply_taskbar_tweak(name: &str, value: u32) -> CoreResult<ApplyReport> {
+/// Спланировать нативный твик панели задач без обращения к Windows.
+pub fn plan_taskbar_tweak(name: &str, value: u32) -> CoreResult<ApplyReport> {
+    let (key, value_name) = known_tweak(name).ok_or_else(|| {
+        CoreError::Validation(format!(
+            "неизвестный твик «{name}»; поддерживаются: small_icons, glom_always, transparency, show_seconds"
+        ))
+    })?;
+    Ok(ApplyReport {
+        snapshot_id: String::new(),
+        steps_done: vec![format!("план: HKCU\\{key}\\{value_name} = {value}")],
+        auto_rolled_back: false,
+        message: format!("План твика «{name}» построен; изменения не выполнялись."),
+    })
+}
+
+/// Применить один нативный твик (значение DWORD) в выбранном режиме.
+pub fn apply_taskbar_tweak_target(name: &str, value: u32, target: Target) -> CoreResult<ApplyReport> {
+    if target == Target::DryRun {
+        return plan_taskbar_tweak(name, value);
+    }
     let (key, value_name) = known_tweak(name).ok_or_else(|| {
         CoreError::Validation(format!(
             "неизвестный твик «{name}»; поддерживаются: small_icons, glom_always, transparency, show_seconds"
         ))
     })?;
 
-    let snap = snapshot::create_snapshot(
+    let key = reg_path(target, key);
+    let snap = scope::snapshot(
         &format!("панель задач: {name}={value}"),
         "taskbar",
-        &[(RegRoot::Hkcu, key.to_string())],
+        &[(RegRoot::Hkcu, key.clone())],
         &[],
+        target,
     )?;
-    let snap_id = snap.id.clone();
+    let snap_id = scope::snapshot_id(&snap);
 
-    match registry::set_value(RegRoot::Hkcu, key, value_name, &RegValue::Dword(value)) {
+    match registry::set_value(RegRoot::Hkcu, &key, value_name, &RegValue::Dword(value)) {
         Ok(()) => {
-            broadcast_setting_change("Environment")?;
+            scope::notify("Environment", target)?;
             Ok(ApplyReport {
                 snapshot_id: snap_id,
                 steps_done: vec![format!("{key}\\{value_name} = {value}")],
                 auto_rolled_back: false,
-                message: format!("Твик «{name}» применён."),
+                message: if target == Target::Live {
+                    format!("Твик «{name}» применён.")
+                } else {
+                    format!("Твик «{name}» применён в песочнице (система не изменена).")
+                },
             })
         }
         Err(e) => {
-            let _ = snapshot::restore_snapshot(&snap_id);
+            if !snap_id.is_empty() {
+                let _ = snapshot::restore_snapshot(&snap_id);
+            }
             Err(e)
         }
     }
+}
+
+/// Применить твик непосредственно к профилю Windows пользователя.
+pub fn apply_taskbar_tweak(name: &str, value: u32) -> CoreResult<ApplyReport> {
+    apply_taskbar_tweak_target(name, value, Target::Live)
 }
 
 /// Контракт модуля «продвинутые твики панели задач» (инъекции в explorer).
@@ -77,5 +109,30 @@ impl ExplorerTweaksProvider for ExplorerTweaksUnavailable {
              внедрение кода в explorer.exe, что запрещено политикой Veneer. \
              Нативные твики (прозрачность, размер, группировка) доступны во вкладке."
         )))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dry_run_builds_plan_without_snapshot() {
+        let report = plan_taskbar_tweak("show_seconds", 1).expect("план");
+        assert!(report.snapshot_id.is_empty());
+        assert!(report.steps_done[0].contains("ShowSecondsInSystemClock = 1"));
+        assert!(report.message.contains("не выполнялись"));
+    }
+
+    #[test]
+    fn dry_run_rejects_unknown_tweak() {
+        let error = plan_taskbar_tweak("unknown", 1).unwrap_err();
+        assert!(error.to_string().contains("неизвестный твик"));
+    }
+
+    #[test]
+    fn target_serializes_for_api_contract() {
+        assert_eq!(serde_json::to_string(&Target::DryRun).unwrap(), "\"dry_run\"");
+        assert_eq!(serde_json::to_string(&Target::Sandbox).unwrap(), "\"sandbox\"");
     }
 }

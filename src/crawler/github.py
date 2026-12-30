@@ -21,6 +21,7 @@ from urllib.parse import quote, unquote, urlparse
 
 import httpx
 
+from assets import strings
 from catalog.models import CatalogItem
 from catalog.os_target import parse_os_target
 from core import config
@@ -94,7 +95,7 @@ class GitHubCrawler(BaseCrawler):
     def _headers(self) -> dict[str, str]:
         h = {
             "Accept": "application/vnd.github+json",
-            "User-Agent": "Veneer/0.1",
+            "User-Agent": f"Veneer/{strings.APP_VERSION}",
             "X-GitHub-Api-Version": "2022-11-28",
         }
         if self._token:
@@ -212,7 +213,7 @@ class GitHubCrawler(BaseCrawler):
             return "", False
 
     def _html_headers(self) -> dict[str, str]:
-        return {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) Veneer/0.1"}
+        return {"User-Agent": f"Mozilla/5.0 (Windows NT 10.0; Win64; x64) Veneer/{strings.APP_VERSION}"}
 
     async def _readme_package_url(
         self, client: httpx.AsyncClient, full_name: str, branch: str, category: str

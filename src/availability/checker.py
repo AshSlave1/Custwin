@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 import httpx
 
+from assets import strings
 from core import config
 
 
@@ -44,15 +45,20 @@ async def check_sources(
     sources: dict[str, str],
     *,
     timeouts: dict[str, float] | None = None,
+    transport: httpx.AsyncBaseTransport | None = None,
 ) -> dict[str, SourceStatus]:
     """Проверить все источники параллельно.
 
     sources: имя → URL для HEAD-пинга.
     timeouts: переопределение таймаута на источник (deviantart = 5 c).
+    transport: подмена сети в тестах (httpx.MockTransport).
     """
     cfg = config.load().sources
     timeouts = timeouts or {}
-    async with httpx.AsyncClient(headers={"User-Agent": "Veneer/0.1 (availability-check)"}) as client:
+    async with httpx.AsyncClient(
+        headers={"User-Agent": f"Veneer/{strings.APP_VERSION} (availability-check)"},
+        transport=transport,
+    ) as client:
         async def one(name: str, url: str) -> tuple[str, SourceStatus]:
             timeout = timeouts.get(name, cfg.head_timeout_sec)
             attempts = 1 if name == "deviantart" else cfg.head_attempts
@@ -62,12 +68,7 @@ async def check_sources(
                 available=ok,
                 latency_ms=latency,
                 checked_at=time.time(),
-                note=(
-                    ""
-                    if ok
-                    else f"источник не ответил за {timeout:.0f} c — пропущен "
-                    "(обход блокировок запрещён)"
-                ),
+                note="" if ok else strings.SOURCE_TIMEOUT_NOTE.format(timeout=timeout),
             )
 
         pairs = await asyncio.gather(*(one(n, u) for n, u in sources.items()))

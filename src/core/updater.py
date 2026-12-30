@@ -21,6 +21,8 @@ from typing import Any
 
 import httpx
 
+from assets import strings
+
 API = "https://api.github.com"
 #: Каноническое имя репозитория (старое Custwin редиректит на него).
 DEFAULT_REPO = "AshSlave1/Veneer"
@@ -116,7 +118,7 @@ def parse_release(payload: dict[str, Any]) -> Release:
 def _headers(token: str) -> dict[str, str]:
     h = {
         "Accept": "application/vnd.github+json",
-        "User-Agent": "Veneer-updater",
+        "User-Agent": f"{strings.USER_AGENT}-updater",
         "X-GitHub-Api-Version": "2022-11-28",
     }
     if token:

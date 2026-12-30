@@ -37,6 +37,7 @@ TAB_NAMES: dict[str, str] = {
     "sounds": "Звуки",
     "wallpaper": "Обои",
     "snapshots": "Снапшоты",
+    "presets": "Пресеты",
 }
 
 HEADER_KERNEL_OK = "Ядро: подключено"
@@ -67,7 +68,28 @@ LANGUAGES: dict[str, str] = {
 
 APP_SUBTITLE = "менеджер кастомизации Windows 10"
 
+TASKBAR_TWEAKS_TITLE = "Быстрые твики панели задач"
+TASKBAR_TWEAKS_DESC = (
+    "Настройки применяются через реестр пользователя и могут потребовать перезапуска Проводника."
+)
+TASKBAR_SMALL_ICONS = "Маленькие значки"
+TASKBAR_GLOM_ALWAYS = "Всегда объединять кнопки"
+TASKBAR_TRANSPARENCY = "Прозрачность панели"
+TASKBAR_SHOW_SECONDS = "Секунды в часах"
+TASKBAR_APPLY = "Применить твики"
+TASKBAR_DRY_RUN = "Только показать план (dry-run)"
+TASKBAR_PLAN_READY = "План готов; системные настройки не изменены."
+TASKBAR_APPLIED = "Настройки панели задач применены."
+TASKBAR_FAILED = "Не удалось применить настройки панели задач: {message}"
+
 CARD_APPLY = "Применить"
+CARD_REMOVE = "Снять"
+CARD_INSTALLED = "установлено"
+CARD_INSTALLED_TOOLTIP = "Установлено (снапшот {snapshot}) — «Снять» вернёт систему к состоянию до установки."
+CARD_REMOVE_CONFIRM_TITLE = "Снятие"
+CARD_REMOVE_CONFIRM = "Снять «{title}» и вернуть систему к состоянию до установки?"
+CARD_REMOVED = "Снято: {title}."
+CARD_REMOVE_FAILED = "Не удалось снять: {message}"
 CARD_NO_PACKAGE = "Ссылка на пакет не найдена — применять нечего"
 CARD_AUTHOR = "Автор"
 CARD_SOURCE = "Источник"
@@ -85,6 +107,38 @@ CARDS_LIMIT = "Показаны первые {shown} из {total} карточе
 
 SEARCH_PLACEHOLDER = "Поиск по названию или автору…"
 CRAWL_BUTTON = "Обновить каталог"
+#: Сортировка и фильтры каталога (3.8): подписи выпадающих списков.
+CATALOG_SORT_LABEL = "Сортировка"
+CATALOG_SORT: dict[str, str] = {
+    "rating": "По рейтингу",
+    "name": "По названию",
+    "added": "По дате добавления",
+    "source": "По источнику",
+    "compat": "По совместимости",
+    "applicable": "Сначала применимые",
+}
+CATALOG_OS_LABEL = "ОС"
+CATALOG_OS_FILTER: dict[str, str] = {
+    "any": "Любая ОС",
+    "win10": "Windows 10",
+    "win11": "Windows 11",
+}
+CATALOG_LINK_LABEL = "Ссылка"
+CATALOG_LINK_FILTER: dict[str, str] = {
+    "any": "Любая ссылка",
+    "with": "Есть пакет",
+    "without": "Без пакета",
+}
+CATALOG_SOURCE_LABEL = "Источник"
+CATALOG_SOURCE_ANY = "Все источники"
+CATALOG_INSTALLED_LABEL = "Установка"
+CATALOG_INSTALLED_FILTER: dict[str, str] = {
+    "any": "Все",
+    "yes": "Установленные",
+    "no": "Не установленные",
+}
+CATALOG_FILTERS_RESET = "Сбросить фильтры"
+EMPTY_CATALOG_FILTERED = "Под текущие фильтры ничего не подходит — ослабьте условия или сбросьте фильтры."
 CRAWL_RUNNING = "Краулинг источников…"
 CRAWL_FAILED = "Краулинг: ошибка — {message}"
 CRAWL_DONE = "Каталог обновлён: +{total} карточек."
@@ -116,6 +170,17 @@ APPLY_UNEXPECTED = "Непредвиденная ошибка"
 APPLY_STEPS_PREFIX = "Шаги"
 APPLY_SNAPSHOT_PREFIX = "Снапшот"
 APPLY_WARNINGS_PREFIX = "Замечания по пакету"
+PACKAGE_PREVIEW_LOADING = "Подготовка предпросмотра пакета…"
+PACKAGE_PREVIEW_TITLE = "Предпросмотр пакета"
+PACKAGE_PREVIEW_FILES = "Файлов в пакете"
+PACKAGE_PREVIEW_MORE = "… и ещё {count}"
+PACKAGE_PREVIEW_CONFIRM_TITLE = "Подтвердить применение"
+PACKAGE_PREVIEW_CONFIRM = "Пакет подготовлен. Применить его к системе?"
+PACKAGE_PREVIEW_SOURCE = "Источник"
+PACKAGE_PREVIEW_SELECTED = "Применяемый файл"
+PACKAGE_PREVIEW_SOUND_EVENTS = "Системные события звуков"
+PACKAGE_PREVIEW_CURSOR_ROLES = "Роли курсоров"
+PACKAGE_PREVIEW_MSSTYLES = "Стиль применится через хук темы (.msstyles)"
 APPLY_ROLLBACK_DONE = "Откат выполнен."
 APPLY_ROLLBACK_FAILED = "Откат с ошибками"
 APPLY_ROLLBACK_ERROR = "Откат не выполнен"
@@ -161,6 +226,7 @@ HOOK_STATUS_UNAVAILABLE = "Состояние хука темы недоступ
 
 SNAPSHOTS_RESTORE = "Восстановить"
 SNAPSHOTS_OPEN_FOLDER = "Открыть папку"
+SNAPSHOTS_OPEN_FOLDER_FAILED = "Не удалось открыть папку снапшотов: {message}"
 SNAPSHOTS_REFRESH = "Обновить"
 SNAPSHOTS_HINT = "Снапшоты создаются автоматически перед каждым изменением системы."
 SNAPSHOTS_ERROR = "Ошибка снапшотов"
@@ -172,19 +238,108 @@ SNAPSHOTS_CONFIRM = "Восстановить систему из этого с�
 SNAPSHOTS_ENTRIES = "записей"
 SNAPSHOTS_SEPARATOR = "  •  "
 
-EXPERIMENTAL_TITLE = "Экспериментальный режим"
-EXPERIMENTAL_WARN = (
-    "Замена системных DLL (imageres.dll) затрагивает защищённые файлы Windows (WRP).\n"
-    "Будут выполнены: бэкап оригинала + точка восстановления.\n"
-    "Подтвердите дважды, что понимаете риск."
+PRESETS_TITLE = "Пресеты"
+PRESETS_HINT = (
+    "Пресет — набор «тема + курсоры + обои + звуки + иконки», который применяется "
+    "разом через обычные шаги и откатывается одним действием."
 )
-EXPERIMENTAL_CONFIRM_1 = "Я понимаю риск"
-EXPERIMENTAL_CONFIRM_2 = "Подтверждаю повторно: заменить"
+PRESETS_EMPTY = "Пресетов пока нет. Соберите из текущего состояния или импортируйте файлом."
+PRESETS_CREATE_FROM_STATE = "Собрать из текущего состояния"
+PRESETS_IMPORT = "Импорт из файла"
+PRESETS_EXPORT = "Экспорт в файл"
+PRESETS_DELETE = "Удалить"
+PRESETS_APPLY = "Применить пресет"
+PRESETS_REFRESH = "Обновить"
+PRESETS_NAME_TITLE = "Имя пресета"
+PRESETS_NAME_PROMPT = "Как назвать пресет?"
+PRESETS_DEFAULT_NAME = "Мой пресет"
+PRESETS_CREATED = "Пресет создан: {name} ({count} элементов)"
+PRESETS_CREATED_MISSING = "Пресет создан: {name}. Не найдены в каталоге: {missing}"
+PRESETS_NOTHING_INSTALLED = "В системе пока нет установленных элементов — собирать нечего."
+PRESETS_APPLIED = "Пресет применён: {count} элементов"
+PRESETS_APPLY_FAILED = "Пресет не применён полностью"
+PRESETS_APPLYING = "Применяю: {name}"
+PRESETS_DONE_TITLE = "Пресет применён"
+PRESETS_EMPTY_APPLY = "В пресете нет элементов — применять нечего."
+PRESETS_IMPORT_INVALID = "Не удалось прочитать пресет: {reason}"
+PRESETS_IMPORTED = "Пресет импортирован: {name}"
+PRESETS_EXPORTED = "Пресет экспортирован: {path}"
+PRESETS_EXPORT_FAILED = "Не удалось экспортировать пресет: {message}"
+PRESETS_DELETE_CONFIRM_TITLE = "Удалить пресет"
+PRESETS_DELETE_CONFIRM = "Удалить пресет «{name}»?"
+PRESETS_DELETED = "Пресет удалён: {name}"
+PRESETS_APPLY_CONFIRM_TITLE = "Применить пресет"
+PRESETS_APPLY_CONFIRM = (
+    "Применить пресет «{name}» ({count} элементов)? Каждый элемент сначала изменит систему, "
+    "затем можно откатить всё одним действием."
+)
+PRESETS_SELECTED = "Выбрано"
+PRESETS_SCROLL = "Пресеты"
+PRESETS_ITEMS_HEADER = "Состав пресета"
+PRESETS_APPLY_NOTE = "Применение идёт в фоне; при сбое уже применённое откатывается автоматически."
+PRESETS_MISSING = "нет в каталоге"
 
-SOURCE_UNAVAILABLE_NOTE = "Источник недоступен из вашей сети — пропущен (обход блокировок запрещён)."
+# ── Диагностика и «откатить последнее» (3.11) ───────────────────────────────
+DIAG_EXPORT_BUTTON = "Экспорт диагностики"
+DIAG_EXPORT_TITLE = "Сохранить отчёт диагностики"
+DIAG_EXPORTED = "Диагностика сохранена: {path}"
+DIAG_EXPORT_FAILED = "Не удалось сохранить диагностику: {message}"
+DIAG_ERROR_TITLE = "Отчёт об ошибке"
+ROLLBACK_LAST_BUTTON = "Откатить последнее"
+ROLLBACK_LAST_CONFIRM_TITLE = "Откатить последнее"
+ROLLBACK_LAST_CONFIRM = "Откатить последнее изменение: {title} ({category})?"
+ROLLBACK_LAST_NOTHING = "Откатывать нечего — успешных установок в журнале нет."
+ROLLBACK_LAST_DONE = "Откат выполнен: {title}."
+ROLLBACK_LAST_FAILED = "Откат не выполнен: {message}"
+FILE_INSTALL_BUTTON = "Из файла"
+FILE_INSTALL_TITLE = "Применить локальный пакет"
+FILE_INSTALL_FILTER = "Пакеты (*.zip *.theme *.msstyles *.cur *.ani *.wav);;Все файлы (*.*)"
+FILE_INSTALL_MISSING = "Файл не найден: {path}"
+ERRORS_DOCS_HINT = "Подробнее: {url}"
+ERRORS_DOCS_URL = "https://github.com/AshSlave1/Veneer/blob/main/docs/QA-REPORT.md"
+ERRORS_HINT_NETWORK = (
+    "Не удалось получить пакет: проверьте подключение к сети и повторите. "
+    "Для GitHub можно включить зеркала в настройках источников."
+)
+ERRORS_HINT_ADMIN = (
+    "Нужны права администратора: перезапустите Veneer от имени администратора и повторите."
+)
+ERRORS_HINT_HOOK = (
+    "Для «голых» .msstyles нужен хук темы Veneer: установите его (нужны права "
+    "администратора) и перезагрузитесь — см. docs/THEMES.md."
+)
+ERRORS_HINT_COMPAT = (
+    "Пакет не подходит текущей версии Windows или требует внешнего движка — "
+    "выберите совместимую карточку."
+)
+ERRORS_HINT_GENERIC = "Если не получается повторить — выгрузите диагностику и приложите отчёт."
+ERRORS_HOOK_DOCS_URL = "https://github.com/AshSlave1/Veneer/blob/main/docs/THEMES.md"
+# ── Горячие клавиши (3.11) ─────────────────────────────────────────────────
+SHORTCUT_FOCUS_SEARCH = "Ctrl+F"
+SHORTCUT_FOCUS_SEARCH_HINT = "Поиск по каталогу текущей вкладки"
+SHORTCUT_TAB_HINT = "Перейти к вкладке по номеру (Ctrl+1…Ctrl+9)"
+PRESETS_ADD_FROM_CATALOG = "Добавить из каталога"
+PRESETS_REMOVE_ITEM = "Убрать из пресета"
+PRESETS_CATALOG_TITLE = "Добавить элементы из каталога"
+PRESETS_CATALOG_SEARCH = "Поиск по названию или автору"
+PRESETS_CATALOG_ALL = "Все категории"
+PRESETS_CATALOG_EMPTY = "В каталоге ничего не найдено."
+PRESETS_ADD = "Добавить"
+PRESETS_CANCEL = "Отмена"
+PRESETS_ADDED = "Добавлено элементов: {count}"
+PRESETS_REMOVED = "Элемент убран из пресета"
+PRESETS_DUPLICATE = "Такой элемент уже есть в пресете"
+PRESETS_EDIT_HINT = "Состав можно править: добавьте карточки из каталога или уберите лишние."
+PRESETS_NAME_EMPTY = "Имя пресета не может быть пустым."
+
+SOURCE_TIMEOUT_NOTE = (
+    "источник не ответил за {timeout:.0f} c — пропущен (обход блокировок запрещён)"
+)
+SOURCE_NOT_CONFIGURED = "источник не настроен в config.json (укажите {fields}) — пропущен"
 
 # ── «О программе» ───────────────────────────────────────────────────────────
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.3.11"
+USER_AGENT = f"Veneer/{APP_VERSION}"
 APP_REPO = "AshSlave1/Veneer"
 ABOUT_BUTTON = "О программе"
 ABOUT_TITLE = "О программе"
@@ -220,7 +375,7 @@ UPDATE_STARTED = "Запускаю установщик — Veneer закрое�
 UPDATE_NEWER_RUNNING = "Установлена более новая версия ({version})."
 
 #: Имена, которые не являются переводимыми строками (коды, версии, флаги).
-_NOT_TRANSLATABLE: frozenset[str] = frozenset({"SUPPORTED_LANGUAGES"})
+_NOT_TRANSLATABLE: frozenset[str] = frozenset({"SUPPORTED_LANGUAGES", "USER_AGENT"})
 
 #: Снимок русских значений: с него восстанавливаем язык «ru».
 _RU_SNAPSHOT: dict[str, Any] = {
@@ -242,6 +397,7 @@ _EN: dict[str, Any] = {
         "sounds": "Sounds",
         "wallpaper": "Wallpapers",
         "snapshots": "Snapshots",
+        "presets": "Presets",
     },
     "HEADER_KERNEL_OK": "Kernel: connected",
     "HEADER_KERNEL_DOWN": "Kernel: unavailable (catalog only)",
@@ -255,7 +411,25 @@ _EN: dict[str, Any] = {
     "HEADER_LANGUAGE_LABEL": "Language",
     "LANGUAGES": {"system": "System", "ru": "Русский", "en": "English"},
     "APP_SUBTITLE": "Windows 10 customization manager",
+    "TASKBAR_TWEAKS_TITLE": "Quick taskbar tweaks",
+    "TASKBAR_TWEAKS_DESC": "Settings use the user registry and may require restarting Explorer.",
+    "TASKBAR_SMALL_ICONS": "Small icons",
+    "TASKBAR_GLOM_ALWAYS": "Always combine buttons",
+    "TASKBAR_TRANSPARENCY": "Taskbar transparency",
+    "TASKBAR_SHOW_SECONDS": "Seconds in the clock",
+    "TASKBAR_APPLY": "Apply tweaks",
+    "TASKBAR_DRY_RUN": "Show plan only (dry run)",
+    "TASKBAR_PLAN_READY": "Plan ready; system settings were not changed.",
+    "TASKBAR_APPLIED": "Taskbar settings applied.",
+    "TASKBAR_FAILED": "Could not apply taskbar settings: {message}",
     "CARD_APPLY": "Apply",
+    "CARD_REMOVE": "Remove",
+    "CARD_INSTALLED": "installed",
+    "CARD_INSTALLED_TOOLTIP": "Installed (snapshot {snapshot}) — “Remove” reverts to the pre-install state.",
+    "CARD_REMOVE_CONFIRM_TITLE": "Removing",
+    "CARD_REMOVE_CONFIRM": "Remove “{title}” and restore the system to its pre-install state?",
+    "CARD_REMOVED": "Removed: {title}.",
+    "CARD_REMOVE_FAILED": "Could not remove: {message}",
     "CARD_NO_PACKAGE": "No package link found — nothing to apply",
     "CARD_AUTHOR": "Author",
     "CARD_SOURCE": "Source",
@@ -272,6 +446,37 @@ _EN: dict[str, Any] = {
     "CARDS_LIMIT": "Showing the first {shown} of {total} cards — refine your search to see the rest.",
     "SEARCH_PLACEHOLDER": "Search by title or author…",
     "CRAWL_BUTTON": "Refresh catalog",
+    "CATALOG_SORT_LABEL": "Sort",
+    "CATALOG_SORT": {
+        "rating": "By rating",
+        "name": "By title",
+        "added": "By date added",
+        "source": "By source",
+        "compat": "By compatibility",
+        "applicable": "Applicable first",
+    },
+    "CATALOG_OS_LABEL": "OS",
+    "CATALOG_OS_FILTER": {
+        "any": "Any OS",
+        "win10": "Windows 10",
+        "win11": "Windows 11",
+    },
+    "CATALOG_LINK_LABEL": "Link",
+    "CATALOG_LINK_FILTER": {
+        "any": "Any link",
+        "with": "Has package",
+        "without": "No package",
+    },
+    "CATALOG_SOURCE_LABEL": "Source",
+    "CATALOG_SOURCE_ANY": "All sources",
+    "CATALOG_INSTALLED_LABEL": "Install state",
+    "CATALOG_INSTALLED_FILTER": {
+        "any": "All",
+        "yes": "Installed",
+        "no": "Not installed",
+    },
+    "CATALOG_FILTERS_RESET": "Reset filters",
+    "EMPTY_CATALOG_FILTERED": "Nothing matches the current filters — loosen them or reset the filters.",
     "CRAWL_RUNNING": "Crawling sources…",
     "CRAWL_FAILED": "Crawl failed: {message}",
     "CRAWL_DONE": "Catalog refreshed: +{total} cards.",
@@ -303,6 +508,17 @@ _EN: dict[str, Any] = {
     "APPLY_STEPS_PREFIX": "Steps",
     "APPLY_SNAPSHOT_PREFIX": "Snapshot",
     "APPLY_WARNINGS_PREFIX": "Package warnings",
+    "PACKAGE_PREVIEW_LOADING": "Preparing package preview…",
+    "PACKAGE_PREVIEW_TITLE": "Package preview",
+    "PACKAGE_PREVIEW_FILES": "Files in package",
+    "PACKAGE_PREVIEW_MORE": "… and {count} more",
+    "PACKAGE_PREVIEW_CONFIRM_TITLE": "Confirm application",
+    "PACKAGE_PREVIEW_CONFIRM": "The package is ready. Apply it to the system?",
+    "PACKAGE_PREVIEW_SOURCE": "Source",
+    "PACKAGE_PREVIEW_SELECTED": "Selected file",
+    "PACKAGE_PREVIEW_SOUND_EVENTS": "Sound events",
+    "PACKAGE_PREVIEW_CURSOR_ROLES": "Cursor roles",
+    "PACKAGE_PREVIEW_MSSTYLES": "The style will be applied through the theme hook (.msstyles)",
     "APPLY_ROLLBACK_DONE": "Rollback complete.",
     "APPLY_ROLLBACK_FAILED": "Rollback finished with errors",
     "APPLY_ROLLBACK_ERROR": "Rollback did not complete",
@@ -342,6 +558,7 @@ _EN: dict[str, Any] = {
     "HOOK_STATUS_UNAVAILABLE": "Theme hook status unavailable: {message}",
     "SNAPSHOTS_RESTORE": "Restore",
     "SNAPSHOTS_OPEN_FOLDER": "Open folder",
+    "SNAPSHOTS_OPEN_FOLDER_FAILED": "Could not open the snapshots folder: {message}",
     "SNAPSHOTS_REFRESH": "Refresh",
     "SNAPSHOTS_HINT": "Snapshots are taken automatically before every system change.",
     "SNAPSHOTS_ERROR": "Snapshot error",
@@ -352,19 +569,108 @@ _EN: dict[str, Any] = {
     "SNAPSHOTS_CONFIRM": "Restore the system from this snapshot?",
     "SNAPSHOTS_ENTRIES": "entries",
     "SNAPSHOTS_SEPARATOR": "  •  ",
-    "EXPERIMENTAL_TITLE": "Experimental mode",
-    "EXPERIMENTAL_WARN": (
-        "Replacing a system DLL (imageres.dll) touches Windows protected files (WRP).\n"
-        "The following will be done: a backup of the original + a restore point.\n"
-        "Confirm twice that you understand the risk."
+    "PRESETS_TITLE": "Presets",
+    "PRESETS_HINT": (
+        "A preset is a set of theme + cursors + wallpaper + sounds + icons applied "
+        "together through the usual steps and rolled back in one action."
     ),
-    "EXPERIMENTAL_CONFIRM_1": "I understand the risk",
-    "EXPERIMENTAL_CONFIRM_2": "Confirming again: replace",
-    "SOURCE_UNAVAILABLE_NOTE": (
-        "The source is unreachable from your network — skipped "
-        "(circumventing blocks is not allowed)."
+    "PRESETS_EMPTY": "No presets yet. Build one from the current state or import a file.",
+    "PRESETS_CREATE_FROM_STATE": "Build from current state",
+    "PRESETS_IMPORT": "Import from file",
+    "PRESETS_EXPORT": "Export to file",
+    "PRESETS_DELETE": "Delete",
+    "PRESETS_APPLY": "Apply preset",
+    "PRESETS_REFRESH": "Refresh",
+    "PRESETS_NAME_TITLE": "Preset name",
+    "PRESETS_NAME_PROMPT": "Name the preset:",
+    "PRESETS_DEFAULT_NAME": "My preset",
+    "PRESETS_CREATED": "Preset created: {name} ({count} items)",
+    "PRESETS_CREATED_MISSING": "Preset created: {name}. Not found in catalog: {missing}",
+    "PRESETS_NOTHING_INSTALLED": "Nothing is installed in the system yet — nothing to build.",
+    "PRESETS_APPLIED": "Preset applied: {count} items",
+    "PRESETS_APPLY_FAILED": "Preset was not applied completely",
+    "PRESETS_APPLYING": "Applying: {name}",
+    "PRESETS_DONE_TITLE": "Preset applied",
+    "PRESETS_EMPTY_APPLY": "The preset has no items — nothing to apply.",
+    "PRESETS_IMPORT_INVALID": "Could not read the preset: {reason}",
+    "PRESETS_IMPORTED": "Preset imported: {name}",
+    "PRESETS_EXPORTED": "Preset exported: {path}",
+    "PRESETS_EXPORT_FAILED": "Could not export the preset: {message}",
+    "PRESETS_DELETE_CONFIRM_TITLE": "Delete preset",
+    "PRESETS_DELETE_CONFIRM": "Delete the preset “{name}”?",
+    "PRESETS_DELETED": "Preset deleted: {name}",
+    "PRESETS_APPLY_CONFIRM_TITLE": "Apply preset",
+    "PRESETS_APPLY_CONFIRM": (
+        "Apply the preset “{name}” ({count} items)? Each item changes the system first; "
+        "everything can then be rolled back in one action."
     ),
-    "APP_VERSION": "0.2.0",
+    "PRESETS_SELECTED": "Selected",
+    "PRESETS_SCROLL": "Presets",
+    "PRESETS_ITEMS_HEADER": "Preset contents",
+    "PRESETS_APPLY_NOTE": (
+        "Applying runs in the background; on failure, what was already applied is rolled back."
+    ),
+    "PRESETS_MISSING": "not in catalog",
+    "PRESETS_ADD_FROM_CATALOG": "Add from catalog",
+    "PRESETS_REMOVE_ITEM": "Remove from preset",
+    "PRESETS_CATALOG_TITLE": "Add catalog items",
+    "PRESETS_CATALOG_SEARCH": "Search by title or author",
+    "PRESETS_CATALOG_ALL": "All categories",
+    "PRESETS_CATALOG_EMPTY": "Nothing found in the catalog.",
+    "PRESETS_ADD": "Add",
+    "PRESETS_CANCEL": "Cancel",
+    "PRESETS_ADDED": "Items added: {count}",
+    "PRESETS_REMOVED": "Item removed from the preset",
+    "PRESETS_DUPLICATE": "That item is already in the preset",
+    "PRESETS_EDIT_HINT": "You can edit the contents: add catalog cards or remove extras.",
+    "PRESETS_NAME_EMPTY": "The preset name cannot be empty.",
+    "DIAG_EXPORT_BUTTON": "Export diagnostics",
+    "DIAG_EXPORT_TITLE": "Save diagnostics report",
+    "DIAG_EXPORTED": "Diagnostics saved: {path}",
+    "DIAG_EXPORT_FAILED": "Could not save diagnostics: {message}",
+    "DIAG_ERROR_TITLE": "Error report",
+    "ROLLBACK_LAST_BUTTON": "Roll back last",
+    "ROLLBACK_LAST_CONFIRM_TITLE": "Roll back last",
+    "ROLLBACK_LAST_CONFIRM": "Roll back the last change: {title} ({category})?",
+    "ROLLBACK_LAST_NOTHING": "Nothing to roll back — no successful installs in the journal.",
+    "ROLLBACK_LAST_DONE": "Rolled back: {title}.",
+    "ROLLBACK_LAST_FAILED": "Rollback failed: {message}",
+    "FILE_INSTALL_BUTTON": "From file",
+    "FILE_INSTALL_TITLE": "Apply a local package",
+    "FILE_INSTALL_FILTER": "Packages (*.zip *.theme *.msstyles *.cur *.ani *.wav);;All files (*.*)",
+    "FILE_INSTALL_MISSING": "File not found: {path}",
+    "ERRORS_DOCS_HINT": "More info: {url}",
+    "ERRORS_DOCS_URL": "https://github.com/AshSlave1/Veneer/blob/main/docs/QA-REPORT.md",
+    "ERRORS_HINT_NETWORK": (
+        "Could not fetch the package: check your connection and try again. "
+        "For GitHub you can enable mirrors in the source settings."
+    ),
+    "ERRORS_HINT_ADMIN": (
+        "Administrator rights are required: restart Veneer as administrator and try again."
+    ),
+    "ERRORS_HINT_HOOK": (
+        "Bare .msstyles files need the Veneer theme hook: install it (administrator "
+        "rights required) and reboot — see docs/THEMES.md."
+    ),
+    "ERRORS_HINT_COMPAT": (
+        "The package does not fit this Windows version or needs an external engine — "
+        "pick a compatible card."
+    ),
+    "ERRORS_HINT_GENERIC": (
+        "If you cannot repeat the action, export diagnostics and attach the report."
+    ),
+    "ERRORS_HOOK_DOCS_URL": "https://github.com/AshSlave1/Veneer/blob/main/docs/THEMES.md",
+    "SHORTCUT_FOCUS_SEARCH": "Ctrl+F",
+    "SHORTCUT_FOCUS_SEARCH_HINT": "Search the catalog of the current tab",
+    "SHORTCUT_TAB_HINT": "Switch to a tab by number (Ctrl+1…Ctrl+9)",
+    "SOURCE_TIMEOUT_NOTE": (
+        "the source did not respond within {timeout:.0f} s — skipped "
+        "(circumventing blocks is not allowed)"
+    ),
+    "SOURCE_NOT_CONFIGURED": (
+        "the source is not configured in config.json (set {fields}) — skipped"
+    ),
+    "APP_VERSION": "0.3.11",
     "APP_REPO": "AshSlave1/Veneer",
     "ABOUT_BUTTON": "About",
     "ABOUT_TITLE": "About",
@@ -418,26 +724,29 @@ def set_language(lang: str) -> None:
     _LANG = code
 
 
-def kernel_message(message: str) -> str:
-    """Перевести сообщение ядра (Rust) для английского интерфейса.
-
-    Тексты ядра формируются на русском и приходят готовой строкой. Точных
-    совпадений мало (в них подставляются значения), поэтому работаем по
-    шаблонам: сначала точный перевод, затем регулярки с сохранением чисел и
-    имён. Нераспознанное сообщение остаётся как есть — лучше честный русский
-    текст, чем выдуманный английский.
-    """
-    if _LANG == "ru" or not message:
+def kernel_message(message: str, _depth: int = 0) -> str:
+    """Перевести сообщение ядра или конвейера пакетов для английского UI."""
+    if _LANG == "ru" or not message or _depth > 4:
         return message
     exact = _MESSAGES_EN.get(message)
     if exact is not None:
         return exact
     for pattern, template in _MESSAGE_PATTERNS_EN:
-        m = pattern.search(message)
-        if m is not None:
-            return template.format(**{k: v for k, v in m.groupdict().items() if v is not None})
+        match = pattern.search(message)
+        if match is not None:
+            groups = {
+                key: kernel_message(value, _depth + 1)
+                for key, value in match.groupdict().items()
+                if value is not None
+            }
+            return template.format(**groups)
+    for separator in ("; ", ", "):
+        parts = message.split(separator)
+        if len(parts) > 1:
+            translated = [kernel_message(part, _depth + 1) for part in parts]
+            if any(new != old for old, new in zip(parts, translated, strict=True)):
+                return separator.join(translated)
     return message
-
 
 #: Точные переводы сообщений ядра (без подстановок).
 _MESSAGES_EN: dict[str, str] = {
@@ -461,10 +770,86 @@ _MESSAGES_EN: dict[str, str] = {
     ),
     "не установлен": "not installed",
     "перезагрузка": "reboot",
+    "реестр": "registry",
+    "некорректные данные": "invalid data",
+    "реестр: HKCU\\Software (код 5)": "registry: HKCU\\Software (code 5)",
+    "ImmersiveColorSet разослан": "ImmersiveColorSet broadcast",
+    "реестр AppEvents обновлён": "registry AppEvents updated",
+    "у карточки нет ссылки на скачивание — применить нечего": (
+        "This card has no download link — nothing to apply"
+    ),
+    "в пакете не нашлось ничего применимого для этой категории": (
+        "Nothing applicable for this category was found in the package"
+    ),
+    "загрузка отменена пользователем": "download cancelled by the user",
+    "SHA-256 не совпал с заявленным автором — файл отклонён": (
+        "SHA-256 does not match the one declared by the author — the file was rejected"
+    ),
+    "архив превышает лимит распакованного размера — возможен zip-bomb": (
+        "the archive exceeds the uncompressed size limit — a zip-bomb is possible"
+    ),
+    "в пакете есть только .ico без .ip: выбрать ярлык-цель за пользователя нельзя": (
+        "the package only has .ico files without an .ip: a shortcut target cannot be guessed for the user"
+    ),
+    (
+        "в пакете только .msstyles: стиль применится через хук темы Veneer — "
+        "один раз установите хук (нужны права администратора) и перезагрузитесь "
+        "(см. docs/THEMES.md)"
+    ): (
+        "the package only has .msstyles: the style applies through the Veneer theme hook — "
+        "install the hook once (administrator rights are required) and reboot "
+        "(see docs/THEMES.md)"
+    ),
+    "небезопасный путь": "unsafe path",
+    "цель не .lnk": "target is not a .lnk",
+    "ярлык-цель отсутствует в пакете": "the target shortcut is missing from the package",
+    "файл иконки отсутствует в пакете": "the icon file is missing from the package",
 }
 
 #: Шаблонные переводы: (регулярка с именованными группами, шаблон .format).
 _MESSAGE_PATTERNS_EN: list[tuple[re.Pattern[str], str]] = [
+    (
+        re.compile(
+            r"^(?P<error>.+) \(откат выполнен, снапшот (?P<snapshot>[^)]+)\)$",
+            re.DOTALL,
+        ),
+        "{error} (rollback performed, snapshot {snapshot})",
+    ),
+    (
+        re.compile(
+            r"^(?P<error>.+) \(изменения отменены снапшотом (?P<snapshot>[^)]+)\)$",
+            re.DOTALL,
+        ),
+        "{error} (changes reverted using snapshot {snapshot})",
+    ),
+    (
+        re.compile(r"^(?P<error>.+) \(откат выполнен\)$", re.DOTALL),
+        "{error} (rollback performed)",
+    ),
+    (
+        re.compile(r"^(?P<error>.+) \(ярлык восстановлен из снапшота\)$", re.DOTALL),
+        "{error} (shortcut restored from snapshot)",
+    ),
+    (
+        re.compile(
+            r"^(?P<error>реестр|WinAPI): (?P<message>.+) \(код (?P<code>-?\d+)\)$",
+            re.DOTALL,
+        ),
+        "{error}: {message} (code {code})",
+    ),
+    (
+        re.compile(
+            r"^сбой на шаге (?P<number>\d+) \((?P<step>[^)]*)\): (?P<error>.+); "
+            r"выполнен автоматический откат$",
+            re.DOTALL,
+        ),
+        "step {number} ({step}) failed: {error}; automatic rollback performed",
+    ),
+    (
+        re.compile(r"^некорректные данные: (?P<message>.+)$", re.DOTALL),
+        "invalid data: {message}",
+    ),
+
     (
         re.compile(
             r"Обнаружена Windows 11\. Veneer поддерживает только Windows 10.*",
@@ -519,5 +904,165 @@ _MESSAGE_PATTERNS_EN: list[tuple[re.Pattern[str], str]] = [
     (
         re.compile(r"Нераспознанная целевая версия «(?P<target>[^»]+)» — трактуем как unknown\.", re.DOTALL),
         "Unrecognised target version “{target}” — treating it as unknown.",
+    ),
+    # ── Конвейер подготовки пакета (resolve/downloader/formats) ──────────────
+    (
+        re.compile(r"^для категории «(?P<category>[^»]+)» ещё нет парсера пакетов$", re.DOTALL),
+        "there is no package parser for category “{category}” yet",
+    ),
+    (
+        re.compile(r"^сеть недоступна: (?P<message>.+)$", re.DOTALL),
+        "network unavailable: {message}",
+    ),
+    (
+        re.compile(
+            r"^в пакете не нашлось ничего применимого для этой категории\. (?P<hint>.+)$",
+            re.DOTALL,
+        ),
+        "Nothing applicable for this category was found in the package. {hint}",
+    ),
+    (
+        re.compile(r"^HTTP (?P<code>\d+) для (?P<url>.+)$", re.DOTALL),
+        "HTTP {code} for {url}",
+    ),
+    (
+        re.compile(
+            r"^архив содержит (?P<count>\d+) записей \(лимит (?P<limit>\d+)\) — отклонён$",
+            re.DOTALL,
+        ),
+        "the archive contains {count} entries (limit {limit}) — rejected",
+    ),
+    (
+        re.compile(r"^zip-slip: подозрительный путь в архиве: (?P<name>.+)$", re.DOTALL),
+        "zip-slip: suspicious path in the archive: {name}",
+    ),
+    (
+        re.compile(r"^zip-slip: путь выходит за каталог: (?P<name>.+)$", re.DOTALL),
+        "zip-slip: path escapes the target directory: {name}",
+    ),
+    (
+        re.compile(
+            r"^в архиве нет файлов для категории «(?P<category>[^»]+)» \(разрешены: (?P<allowed>.+)\)$",
+            re.DOTALL,
+        ),
+        "the archive has no files for category “{category}” (allowed: {allowed})",
+    ),
+    (
+        re.compile(
+            r"^в \.inf роль (?P<role>\S+) ссылается на «(?P<ref>[^»]+)», но такого файла нет$",
+            re.DOTALL,
+        ),
+        "the .inf role {role} refers to “{ref}”, but there is no such file",
+    ),
+    (
+        re.compile(r"^в схеме \.inf не нашлись файлы для ролей: (?P<roles>.+)$", re.DOTALL),
+        "the .inf scheme is missing files for roles: {roles}",
+    ),
+    (
+        re.compile(r"^в \.inf указан «(?P<value>[^»]+)», но такого файла в пакете нет$", re.DOTALL),
+        "the .inf mentions “{value}”, but there is no such file in the package",
+    ),
+    (
+        re.compile(
+            r"^для роли (?P<role>\S+) несколько файлов: «(?P<first>[^»]+)» и "
+            r"«(?P<second>[^»]+)» — применён первый$",
+            re.DOTALL,
+        ),
+        "several files for role {role}: “{first}” and “{second}” — the first one was applied",
+    ),
+    (
+        re.compile(r"^имена файлов не распознаны \(нужен \.inf\): (?P<names>.+)$", re.DOTALL),
+        "file names were not recognised (an .inf is needed): {names}",
+    ),
+    (
+        re.compile(
+            r"^в пакете несколько \.inf — использован «(?P<used>[^»]+)»; "
+            r"другие варианты не применены: (?P<others>.+)$",
+            re.DOTALL,
+        ),
+        "the package has several .inf files — “{used}” was used; "
+        "the other variants were not applied: {others}",
+    ),
+    (
+        re.compile(r"^роли не заданы \(Windows оставит свои\): (?P<roles>.+)$", re.DOTALL),
+        "roles not specified (Windows will keep its own): {roles}",
+    ),
+    (
+        re.compile(
+            r"^(?P<reason>небезопасный путь|цель не \.lnk|ярлык-цель отсутствует в пакете|"
+            r"файл иконки отсутствует в пакете): (?P<detail>.+)$",
+            re.DOTALL,
+        ),
+        "{reason}: {detail}",
+    ),
+    (
+        re.compile(
+            r"^в «(?P<file>[^»]+)» пропущено записей: (?P<count>\d+) \((?P<details>.*)\)$",
+            re.DOTALL,
+        ),
+        "entries skipped in “{file}”: {count} ({details})",
+    ),
+    (
+        re.compile(
+            r"^набор «(?P<file>[^»]+)» не содержит ни одного применимого ярлыка \.lnk — применять нечего$",
+            re.DOTALL,
+        ),
+        "the set “{file}” has no applicable .lnk shortcut — nothing to apply",
+    ),
+    (
+        re.compile(
+            r"^для события (?P<event>\S+) несколько файлов: «(?P<first>[^»]+)» и "
+            r"«(?P<second>[^»]+)» — применён первый$",
+            re.DOTALL,
+        ),
+        "several files for event {event}: “{first}” and “{second}” — the first one was applied",
+    ),
+    (
+        re.compile(r"^имена звуков не распознаны как системные события: (?P<names>.+)$", re.DOTALL),
+        "sound names were not recognised as system events: {names}",
+    ),
+    (
+        re.compile(
+            r"^в пакете (?P<count>\d+) файлов \.theme — применён «(?P<name>[^»]+)» "
+            r"\(первый по вложенности и алфавиту\)$",
+            re.DOTALL,
+        ),
+        "the package has {count} .theme files — “{name}” was applied "
+        "(first by nesting depth and alphabet)",
+    ),
+    (
+        re.compile(
+            r"^найден (?P<name>.+?) — это контейнер \.themepack, разбор не поддержан; "
+            r"распакуйте его вручную и добавьте в каталог как набор файлов$",
+            re.DOTALL,
+        ),
+        "found {name} — it is a .themepack container, which is not supported; "
+        "unpack it manually and add it to the catalog as a set of files",
+    ),
+    (
+        re.compile(
+            r"^в пакете (?P<count>\d+) изображений — применено «(?P<name>[^»]+)» "
+            r"\(выбрано по имени/размеру\)$",
+            re.DOTALL,
+        ),
+        "the package has {count} images — “{name}” was applied (picked by name/size)",
+    ),
+    (
+        re.compile(
+            r"^формат «(?P<ext>[^»]+)» без чтения размера — выбрано по размеру файла$",
+            re.DOTALL,
+        ),
+        "format “{ext}” without a readable size — picked by file size",
+    ),
+    (
+        re.compile(
+            r"^в пакете только \.msstyles: стиль применится через хук темы Veneer — "
+            r"один раз установите хук \(нужны права администратора\) и перезагрузитесь "
+            r"\(см\. docs/THEMES\.md\)$",
+            re.DOTALL,
+        ),
+        "the package only has .msstyles: the style applies through the Veneer theme hook — "
+        "install the hook once (administrator rights are required) and reboot "
+        "(see docs/THEMES.md)",
     ),
 ]

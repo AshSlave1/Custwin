@@ -126,3 +126,40 @@ def test_manifest_listed_files_are_relative(tmp_path: Path) -> None:
     res = resolve_item(_item(), transport=_transport([], body), dest_root=tmp_path)
     manifest = json.loads((res.source_dir / resolve_mod.MANIFEST_NAME).read_text(encoding="utf-8"))
     assert manifest["files"] == ["wall.png"]
+
+
+def test_resolve_local_file_uses_no_network(tmp_path: Path) -> None:
+    src = tmp_path / "my_wall.png"
+    src.write_bytes(_png(800, 600))
+    res = resolve_mod.resolve_local(src, "wallpaper", dest_root=tmp_path / "cache")
+    assert res.category == "wallpaper"
+    assert res.title == "my_wall.png"
+    assert Path(res.payload["path"]).is_file()
+    assert res.source_dir.is_relative_to(tmp_path / "cache")
+
+
+def test_resolve_local_zip_extracts_and_validates(tmp_path: Path) -> None:
+    src = tmp_path / "pack.zip"
+    src.write_bytes(_zip_bytes({"img/wallpaper.png": _png(1920, 1080)}))
+    res = resolve_mod.resolve_local(src, "wallpaper", dest_root=tmp_path / "cache")
+    assert Path(res.payload["path"]).name == "wallpaper.png"
+
+
+def test_resolve_local_missing_file_raises(tmp_path: Path) -> None:
+    with pytest.raises(PackageError, match="не найден"):
+        resolve_mod.resolve_local(tmp_path / "nope.zip", "wallpaper", dest_root=tmp_path)
+
+
+def test_resolve_local_unknown_category_raises(tmp_path: Path) -> None:
+    src = tmp_path / "x.png"
+    src.write_bytes(_png(10, 10))
+    with pytest.raises(PackageError, match="нет парсера"):
+        resolve_mod.resolve_local(src, "taskbar", dest_root=tmp_path)
+
+
+def test_resolve_local_folder_copies_nested_files(tmp_path: Path) -> None:
+    src = tmp_path / "theme_pack"
+    (src / "sub").mkdir(parents=True)
+    (src / "sub" / "wall.png").write_bytes(_png(100, 100))
+    res = resolve_mod.resolve_local(src, "wallpaper", dest_root=tmp_path / "cache")
+    assert any(f.name == "wall.png" for f in res.files)

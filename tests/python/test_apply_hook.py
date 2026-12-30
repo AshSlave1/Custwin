@@ -9,11 +9,13 @@
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from orchestrator.apply_flow import ApplyFlow
+from packages.resolve import ResolvedPackage
 
 
 class _Item:
@@ -24,6 +26,55 @@ class _Item:
         self.category = "themes"
         self.title = "Стиль"
         self.os_target = "22H2"
+
+
+def test_package_preview_text_lists_files_and_warnings(tmp_path: Path) -> None:
+    from ui.apply_dialog import package_preview_text
+
+    files = [tmp_path / "theme.theme", tmp_path / "nested" / "cursor.cur"]
+    resolved = ResolvedPackage(
+        category="themes",
+        title="Тема",
+        payload={"path": str(files[0])},
+        files=files,
+        warnings=["предупреждение"],
+        source_dir=tmp_path,
+    )
+    text = package_preview_text(resolved)
+    assert "theme.theme" in text
+    assert "nested/cursor.cur" in text
+    assert "предупреждение" in text
+    assert "Применяемый файл: theme.theme" in text
+
+
+def test_package_preview_text_decodes_sounds_and_cursors(tmp_path: Path) -> None:
+    from ui.apply_dialog import package_preview_text
+
+    wav = tmp_path / "notify.wav"
+    cur = tmp_path / "arrow" / "normal.cur"
+    sounds = ResolvedPackage(
+        category="sounds",
+        title="Звуки",
+        payload={"name": "Звуки", "entries": [("notify", str(wav))]},
+        files=[wav],
+        source_dir=tmp_path,
+    )
+    sounds_text = package_preview_text(sounds, "wincustomize")
+    assert "Системные события звуков: 1" in sounds_text
+    assert "notify — notify.wav" in sounds_text
+    assert "Источник: wincustomize" in sounds_text
+
+    cursors = ResolvedPackage(
+        category="cursors",
+        title="Курсоры",
+        payload={"name": "Курсоры", "entries": [("arrow", str(cur))]},
+        files=[cur],
+        source_dir=tmp_path,
+    )
+    cursors_text = package_preview_text(cursors)
+    assert "Роли курсоров: 1" in cursors_text
+    assert "arrow — arrow/normal.cur" in cursors_text
+    assert "Системные события" not in cursors_text
 
 
 def test_is_msstyles_item_matches_only_msstyles_urls() -> None:
@@ -77,6 +128,27 @@ def test_flow_without_msstyles_does_not_add_flag() -> None:
     flow.run(k)
     assert k.compat == [("22H2", False)]
     assert "is_msstyles" not in k.applied[0]["payload"]
+
+
+def test_apply_worker_reuses_preview_package(monkeypatch: pytest.MonkeyPatch) -> None:
+    from ui import apply_dialog as mod
+
+    resolved = ResolvedPackage(
+        category="themes", title="Тема", payload={"path": r"C:\x\a.theme"}, source_dir=Path("C:/x")
+    )
+    calls: list[object] = []
+    monkeypatch.setattr(mod, "resolve_item", lambda *_a, **_kw: calls.append("resolve"))
+    def fake_run(self: Any, **_kw: Any) -> Any:
+        calls.append(self.resolver())
+        return object()
+
+    monkeypatch.setattr(mod.ApplyFlow, "run", fake_run)
+    worker = mod.ApplyWorker(_Item("https://x/a.theme"), True, resolved)  # type: ignore[arg-type]
+    done: list[object] = []
+    worker.done.connect(done.append)
+    worker.run()
+    assert calls == [resolved]
+    assert len(done) == 1 and done[0] is not None
 
 
 class _Label:

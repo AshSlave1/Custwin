@@ -16,8 +16,12 @@ fn verdict_matrix_full() {
     }
     // unknown → Warn + подтверждение
     assert!(matches!(assess(19045, false, "unknown", 100, false), CompatVerdict::Warn(_)));
-    // Windows 11 → Deny независимо от контента
-    assert!(matches!(assess(22631, true, "21H2", 100, false), CompatVerdict::Deny(_)));
+    // Windows 11 поддерживается: общая Win10-версия предупреждает о различии сборок.
+    assert!(matches!(assess(22631, true, "21H2", 100, false), CompatVerdict::Warn(_)));
+    // Win11-only family проходит на Windows 11.
+    assert_eq!(assess(22631, true, "win11", 100, false), CompatVerdict::Allow);
+    // Win11-only family запрещён на Windows 10.
+    assert!(matches!(assess(19045, false, "win11", 100, false), CompatVerdict::Deny(_)));
 }
 
 #[test]

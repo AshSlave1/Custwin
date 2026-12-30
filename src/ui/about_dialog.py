@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -119,12 +120,35 @@ class AboutDialog(QDialog):
         lay.addLayout(links_row)
 
         bottom = QHBoxLayout()
+        self._diag_btn = QPushButton(strings.DIAG_EXPORT_BUTTON)
+        self._diag_btn.setObjectName("ghostButton")
+        self._diag_btn.clicked.connect(self._export_diagnostics)
+        bottom.addWidget(self._diag_btn)
         bottom.addStretch(1)
         close = QPushButton(strings.ABOUT_CLOSE)
         close.setObjectName("primaryButton")
         close.clicked.connect(self.accept)
         bottom.addWidget(close)
         lay.addLayout(bottom)
+
+    def _export_diagnostics(self) -> None:
+        """Сохранить отчёт диагностики (без токенов) в загрузки и сказать путь."""
+        from core import diagnostics
+
+        try:
+            path = diagnostics.export_diagnostics(diagnostics.default_export_path())
+        except Exception as e:
+            QMessageBox.warning(
+                self,
+                strings.DIAG_ERROR_TITLE,
+                strings.DIAG_EXPORT_FAILED.format(message=str(e)),
+            )
+            return
+        QMessageBox.information(
+            self,
+            strings.DIAG_EXPORT_TITLE,
+            strings.DIAG_EXPORTED.format(path=path),
+        )
 
     def _open(self, url: str) -> None:
         QDesktopServices.openUrl(QUrl(url))

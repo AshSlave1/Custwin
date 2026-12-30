@@ -1,0 +1,2 @@
+# Vendored Process Hacker headers, needed only to build the theme hook.
+native/phnt linguist-vendored

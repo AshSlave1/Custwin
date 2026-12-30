@@ -10,6 +10,7 @@ API: GET https://cloud-api.yandex.net/v1/disk/public/resources?public_key=<url>
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import pathlib
 import re
@@ -102,18 +103,27 @@ class YandexDiskCrawler(BaseCrawler):
     @staticmethod
     async def _resolve_file_url(client: httpx.AsyncClient, folder: str, name: str | None) -> str:
         """Прямая ссылка на скачивание: файл из публичной папки (path) или сама
-        публичная ссылка на файл (path=None). Не получилось — пусто (честно)."""
+        публичная ссылка на файл (path=None). Не получилось — пусто (честно).
+
+        Две попытки: первая может упасть на коротком сбое сети/CDN, вторая
+        добирает. Зеркал у Яндекса нет — только его официальный Public API.
+        """
         params: dict[str, str] = {"public_key": folder}
         if name:
             params["path"] = "/" + name.lstrip("/")
-        try:
-            r = await client.get(f"{API}/download", params=params, timeout=10)
-            if r.status_code == 200:
-                href = r.json().get("href")
-                if isinstance(href, str) and href.startswith("http"):
-                    return href
-        except (httpx.HTTPError, ValueError):
-            pass
+        for attempt in range(2):
+            try:
+                r = await client.get(f"{API}/download", params=params, timeout=10)
+                if r.status_code == 200:
+                    href = r.json().get("href")
+                    if isinstance(href, str) and href.startswith("http"):
+                        return href
+                elif r.status_code < 500:
+                    return ""
+            except (httpx.HTTPError, ValueError):
+                pass
+            if attempt == 0:
+                await asyncio.sleep(0.3)
         return ""
 
     # ── поиск ссылок на папки ────────────────────────────────────────────────
@@ -186,7 +196,11 @@ class YandexDiskCrawler(BaseCrawler):
     def _read_lines(path: pathlib.Path) -> list[str]:
         if not path.exists():
             return []
-        return [line.strip() for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            return []  # битый/не UTF-8 файл списка — считаем пустым
+        return [line.strip() for line in text.splitlines() if line.strip()]
 
     @staticmethod
     def _write_lines(path: pathlib.Path, lines: list[str]) -> None:

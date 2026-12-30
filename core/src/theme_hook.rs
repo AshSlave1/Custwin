@@ -666,25 +666,6 @@ pub fn uninstall_hook(install_snapshot: &str) -> CoreResult<ApplyReport> {
 // Применение стиля
 // ---------------------------------------------------------------------------
 
-/// Дописать трейлер подписи в файл стиля. Возвращает id снапшота файла, если
-/// файл был изменён, и `None`, если подпись уже на месте.
-pub fn ensure_signature(path: &Path) -> CoreResult<Option<String>> {
-    let data = std::fs::read(path)?;
-    if signature_present(&data) {
-        return Ok(None);
-    }
-    let snap = snapshot::create_snapshot_lenient(
-        &format!("трейлер подписи стиля: {}", path.display()),
-        "themes",
-        &[],
-        &[path.to_path_buf()],
-    )?;
-    let mut patched = data;
-    append_signature_header(&mut patched);
-    std::fs::write(path, &patched)?;
-    Ok(Some(snap.id))
-}
-
 /// Проверка расширения: применяем только `.msstyles` (а не случайный exe).
 fn has_msstyles_extension(path: &Path) -> bool {
     path.extension()
@@ -777,6 +758,19 @@ pub fn apply_msstyles(
     apply_flags: u32,
     pack_flags: u32,
 ) -> CoreResult<ApplyReport> {
+    apply_msstyles_target(path, apply_flags, pack_flags, crate::applier::Target::Live)
+}
+
+/// Применить `.msstyles` в выбранном режиме.
+///
+/// Песочница правит копию стиля в рабочей папке и не переключает тему системы;
+/// dry-run только проверяет файл и состояние хука, ничего не записывая.
+pub fn apply_msstyles_target(
+    path: &Path,
+    apply_flags: u32,
+    pack_flags: u32,
+    target: crate::applier::Target,
+) -> CoreResult<ApplyReport> {
     if !path.is_file() {
         return Err(CoreError::Validation(format!("файл стиля не найден: {}", path.display())));
     }
@@ -799,7 +793,39 @@ pub fn apply_msstyles(
     // Проверяем хук ДО любых изменений: если он не загружен, писать трейлер
     // бессмысленно — Windows всё равно откажет.
     let status = hook_status()?;
-    if !status.loaded {
+
+    if target == crate::applier::Target::DryRun {
+        let theme_key = crate::applier::scope::reg_path(
+            target,
+            r"Software\Microsoft\Windows\CurrentVersion\Themes",
+        );
+        let mut steps = vec![
+            format!("файл стиля корректен: {} байт, PE-заголовок на месте", check.size),
+            if check.has_signature {
+                "трейлер подписи уже на месте".to_string()
+            } else {
+                format!("план: дописать трейлер подписи (+{SIGNATURE_LEN} байт)")
+            },
+            format!("план: HKCU\\{theme_key} ← выбранная тема"),
+            format!("план: IThemeManager2::AddAndSelectTheme({})", path.display()),
+        ];
+        if !status.loaded {
+            // Хук не активен: план обязан предупредить, что применение будет
+            // отклонено, а не рисовать ложный успех.
+            steps.push(format!("блокер: хук темы не активен ({})", status.summary()));
+        }
+        return Ok(ApplyReport {
+            snapshot_id: String::new(),
+            steps_done: steps,
+            auto_rolled_back: false,
+            message: "План стиля построен; система не изменялась.".into(),
+        });
+    }
+
+    // Проверяем хук ДО любых изменений: если он не загружен, писать трейлер
+    // бессмысленно — Windows всё равно откажет. В песочнице стиль только
+    // готовится на копии, поэтому отсутствие хука там не блокер.
+    if !status.loaded && target == crate::applier::Target::Live {
         return Err(CoreError::ModuleUnavailable(format!(
             "хук темы не активен ({}): установите хук и перезагрузите систему — \
              без него Windows не примет неподписанный стиль",
@@ -807,14 +833,39 @@ pub fn apply_msstyles(
         )));
     }
 
+    // В песочнице работаем с копией: трейлер не должен пачкать файл пакета.
+    let sandboxed = if target == crate::applier::Target::Sandbox {
+        let dir = crate::applier::scope::work_dir(target, "themes")?;
+        std::fs::create_dir_all(&dir)?;
+        let name = path.file_name().ok_or_else(|| {
+            CoreError::Validation(format!("некорректный путь стиля: {}", path.display()))
+        })?;
+        let dest = dir.join(name);
+        std::fs::copy(path, &dest)?;
+        Some(dest)
+    } else {
+        None
+    };
+    let working: &Path = sandboxed.as_deref().unwrap_or(path);
+    let working_data = if sandboxed.is_some() { std::fs::read(working)? } else { data };
+
     let snap = snapshot::create_snapshot_lenient(
-        &format!("стиль: {}", path.display()),
+        &format!("стиль: {}", working.display()),
         "themes",
         &[
-            (RegRoot::Hkcu, r"Software\Microsoft\Windows\CurrentVersion\Themes".to_string()),
-            (RegRoot::Hkcu, r"Control Panel\Colors".to_string()),
+            (
+                RegRoot::Hkcu,
+                crate::applier::scope::reg_path(
+                    target,
+                    r"Software\Microsoft\Windows\CurrentVersion\Themes",
+                ),
+            ),
+            (
+                RegRoot::Hkcu,
+                crate::applier::scope::reg_path(target, r"Control Panel\Colors"),
+            ),
         ],
-        &[path.to_path_buf()],
+        &[working.to_path_buf()],
     )?;
     let snap_id = snap.id.clone();
 
@@ -823,9 +874,9 @@ pub fn apply_msstyles(
         if check.has_signature {
             steps.push("трейлер подписи уже на месте".to_string());
         } else {
-            let mut patched = data;
+            let mut patched = working_data;
             append_signature_header(&mut patched);
-            std::fs::write(path, &patched)?;
+            std::fs::write(working, &patched)?;
             steps.push(format!("дописан трейлер подписи (+{SIGNATURE_LEN} байт)"));
         }
         if status.proxy_keys_configured < status.proxy_keys_total {
@@ -835,8 +886,21 @@ pub fn apply_msstyles(
                 status.proxy_keys_configured, status.proxy_keys_total
             ));
         }
-        apply_via_com_sta(path.to_path_buf(), apply_flags, pack_flags)?;
-        steps.push(format!("IThemeManager2::AddAndSelectTheme({})", path.display()));
+        if target == crate::applier::Target::Live {
+            apply_via_com_sta(working.to_path_buf(), apply_flags, pack_flags)?;
+            steps.push(format!("IThemeManager2::AddAndSelectTheme({})", working.display()));
+        } else {
+            steps.push(format!(
+                "песочница: стиль подготовлен в {}, тема системы не переключена",
+                working.display()
+            ));
+            if !status.loaded {
+                steps.push(format!(
+                    "внимание: для живого применения нужен активный хук ({})",
+                    status.summary()
+                ));
+            }
+        }
         Ok(steps)
     })();
 
@@ -845,7 +909,11 @@ pub fn apply_msstyles(
             snapshot_id: snap_id,
             steps_done: steps,
             auto_rolled_back: false,
-            message: "Стиль применён.".to_string(),
+            message: if target == crate::applier::Target::Live {
+                "Стиль применён.".to_string()
+            } else {
+                "Стиль подготовлен в песочнице (тема системы не изменена).".to_string()
+            },
         }),
         Err(e) => {
             let _ = snapshot::restore_snapshot(&snap_id);

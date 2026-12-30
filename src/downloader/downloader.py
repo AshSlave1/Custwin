@@ -13,6 +13,7 @@ from urllib.parse import parse_qs, unquote, urlsplit
 import httpx
 
 from core import config
+from downloader.mirrors import mirror_urls
 
 #: Лимиты защиты от zip-бомб (кастомизационные пакеты реально < 200 МБ).
 MAX_TOTAL_UNCOMPRESSED = 2 * 1024 * 1024 * 1024  # 2 ГБ
@@ -91,6 +92,10 @@ async def download(
     Докачка: если есть <имя>.part — шлём Range: bytes=<size>- и продолжаем.
     Контроль: SHA-256 при указанном expected_sha256, иначе по доверию к источнику
     (карточка без SHA явно помечается в UI: «хеш не предоставлен автором»).
+
+    Если в config.json включены зеркала (`sources.mirrors_enabled`), при отказе
+    первичного адреса пробуются резервные CDN для той же публичной ссылки
+    GitHub (`downloader.mirrors`). Порядок: оригинал, затем зеркала.
     """
     dest_dir = dest_dir or config.DOWNLOADS_DIR
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -98,6 +103,41 @@ async def download(
     final = dest_dir / fname
     part = final.with_suffix(final.suffix + ".part")
 
+    candidates = [url]
+    sources_cfg = config.load().sources
+    if getattr(sources_cfg, "mirrors_enabled", False):
+        candidates.extend(mirror_urls(url, sources_cfg.mirrors))
+
+    last_error: Exception | None = None
+    for candidate in candidates:
+        try:
+            return await _download_one(
+                client,
+                candidate,
+                part,
+                final,
+                expected_sha256=expected_sha256,
+                progress_cb=progress_cb,
+            )
+        except (DownloadError, httpx.HTTPError) as e:
+            last_error = e
+            part.unlink(missing_ok=True)
+            continue
+    if isinstance(last_error, DownloadError):
+        raise last_error
+    raise DownloadError(f"не удалось скачать {url}: {last_error}")
+
+
+async def _download_one(
+    client: httpx.AsyncClient,
+    url: str,
+    part: Path,
+    final: Path,
+    *,
+    expected_sha256: str = "",
+    progress_cb: Callable[[int, int], None] | None = None,
+) -> Path:
+    """Одна попытка скачивания одного адреса (оригинал или зеркало)."""
     resume_from = part.stat().st_size if part.exists() else 0
     headers = {"Range": f"bytes={resume_from}-"} if resume_from else {}
 
@@ -108,22 +148,25 @@ async def download(
             for chunk in iter(lambda: f.read(1 << 20), b""):
                 h.update(chunk)
 
-    async with client.stream("GET", url, headers=headers, timeout=30, follow_redirects=True) as r:
-        if r.status_code not in (200, 206):
-            raise DownloadError(f"HTTP {r.status_code} для {url}")
-        if r.status_code == 200 and resume_from:
-            resume_from = 0  # сервер не поддержал Range — начинаем заново
-            h = hashlib.sha256()
-        total = int(r.headers.get("content-length", 0)) + resume_from
-        received = resume_from
-        mode = "ab" if r.status_code == 206 else "wb"
-        with part.open(mode) as f:
-            async for chunk in r.aiter_bytes(chunk_size=1 << 16):
-                f.write(chunk)
-                h.update(chunk)
-                received += len(chunk)
-                if progress_cb:
-                    progress_cb(received, total)
+    try:
+        async with client.stream("GET", url, headers=headers, timeout=30, follow_redirects=True) as r:
+            if r.status_code not in (200, 206):
+                raise DownloadError(f"HTTP {r.status_code} для {url}")
+            if r.status_code == 200 and resume_from:
+                resume_from = 0  # сервер не поддержал Range — начинаем заново
+                h = hashlib.sha256()
+            total = int(r.headers.get("content-length", 0)) + resume_from
+            received = resume_from
+            mode = "ab" if r.status_code == 206 else "wb"
+            with part.open(mode) as f:
+                async for chunk in r.aiter_bytes(chunk_size=1 << 16):
+                    f.write(chunk)
+                    h.update(chunk)
+                    received += len(chunk)
+                    if progress_cb:
+                        progress_cb(received, total)
+    except httpx.HTTPError:
+        raise
 
     if expected_sha256 and h.hexdigest().lower() != expected_sha256.lower():
         part.unlink(missing_ok=True)

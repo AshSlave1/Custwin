@@ -10,7 +10,7 @@
 #define AppPublisher "AshSlave1"
 #define AppRepo "https://github.com/AshSlave1/Veneer"
 #ifndef AppVersion
-  #define AppVersion "0.2.0"
+  #define AppVersion "0.3.11"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\dist\Veneer"

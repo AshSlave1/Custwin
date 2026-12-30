@@ -68,3 +68,61 @@ pub fn from_lstatus(code: i32, ctx: &str) -> CoreError {
         message: ctx.to_string(),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_formats_all_variants() {
+        assert_eq!(
+            CoreError::Registry { code: 5, message: "RegOpenKeyExW(x)".into() }.to_string(),
+            "реестр: RegOpenKeyExW(x) (код 5)"
+        );
+        assert_eq!(
+            CoreError::WinApi { code: -1, message: "ctx".into() }.to_string(),
+            "WinAPI: ctx (код -1)"
+        );
+        assert_eq!(
+            CoreError::Compat("новее".into()).to_string(),
+            "несовместимость: новее"
+        );
+        assert_eq!(
+            CoreError::ModuleUnavailable("нет".into()).to_string(),
+            "модуль недоступен в этой сборке: нет"
+        );
+        assert_eq!(
+            CoreError::Validation("путь".into()).to_string(),
+            "некорректные данные: путь"
+        );
+        assert_eq!(
+            CoreError::Panic("бум".into()).to_string(),
+            "внутренняя паника ядра перехвачена: бум"
+        );
+    }
+
+    #[test]
+    fn from_lstatus_preserves_code_and_context() {
+        let err = from_lstatus(2, "RegOpenKeyExW(HKCU\\x)");
+        match err {
+            CoreError::Registry { code, message } => {
+                assert_eq!(code, 2);
+                assert_eq!(message, "RegOpenKeyExW(HKCU\\x)");
+            }
+            other => panic!("ожидался Registry, получено {other:?}"),
+        }
+    }
+
+    #[test]
+    fn io_and_serde_errors_convert_via_from() {
+        let io = std::io::Error::new(std::io::ErrorKind::NotFound, "нет файла");
+        let err: CoreError = io.into();
+        assert!(matches!(err, CoreError::Io(_)));
+        assert!(err.to_string().starts_with("файловая операция: "));
+
+        let serde_err = serde_json::from_str::<serde_json::Value>("{").unwrap_err();
+        let err: CoreError = serde_err.into();
+        assert!(matches!(err, CoreError::Serde(_)));
+        assert!(err.to_string().starts_with("сериализация снапшота: "));
+    }
+}

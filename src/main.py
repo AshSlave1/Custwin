@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import sys
 from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import QLocale
 from PySide6.QtGui import QIcon
@@ -17,10 +18,31 @@ from core.config import Config
 from core.migration import migrate_legacy
 
 
+def _install_error_hook(log: Any) -> None:
+    """Автоотчёт при необработанной ошибке: диагностика в загрузки + строка в лог."""
+    import sys as _sys
+
+    def hook(exc_type: Any, exc: Any, tb: Any) -> None:
+        log.exception("необработанная ошибка", exc_info=(exc_type, exc, tb))
+        try:
+            from core import diagnostics
+
+            path = diagnostics.export_diagnostics(
+                diagnostics.default_export_path(),
+                error=f"{exc_type.__name__}: {exc}",
+            )
+            log.info("автоотчёт диагностики: %s", path)
+        except Exception as e:  # отчёт об ошибке не должен ронять обработчик
+            log.warning("автоотчёт не сохранён: %s", e)
+
+    _sys.excepthook = hook
+
+
 def main() -> int:
     """Запуск приложения; возвращает код выхода."""
     logger.setup()
     log = logger.get("main")
+    _install_error_hook(log)
     mig = migrate_legacy()
     if mig.migrated:
         log.info(
@@ -58,10 +80,16 @@ def main() -> int:
 
     # Импорт окна — после QApplication (PySide6 требует инстанс до виджетов).
     from ui.main_window import MainWindow
+    from ui.threads import wait_all
 
     window = MainWindow(cfg)
     window.show()
-    return app.exec()
+    rc = app.exec()
+    # Фоновые потоки без родителя-виджета должны завершиться до разрушения
+    # QApplication, иначе Qt падает с «QThread: Destroyed while thread is running».
+    if not wait_all(15000):
+        log.warning("фоновые потоки не завершились за 15 с — выход принудительный")
+    return rc
 
 
 if __name__ == "__main__":

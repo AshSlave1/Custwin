@@ -47,6 +47,111 @@ def test_config_wrong_root_type_and_bad_theme_mode(
     assert config.load().theme_mode == "system"
 
 
+def test_config_bad_sources_section_keeps_token_and_fixes_fields(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Кривой `sources` не должен сбрасывать весь конфиг и терять токен."""
+    cfg_path = _isolate(tmp_path, monkeypatch)
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "github_token": "ghp_keep",
+                "theme_mode": "dark",
+                "sources": "oops",
+                "telegram_channels": "windows_customization",
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg = config.load()
+    assert cfg.github_token == "ghp_keep"
+    assert cfg.theme_mode == "dark"
+    assert cfg.sources == config.SourcesConfig()
+    assert cfg.telegram_channels == ["windows_customization"]
+    assert not cfg_path.with_suffix(".json.bad").exists()
+
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "github_token": "ghp_keep",
+                "sources": {
+                    "bogus": 1,
+                    "head_timeout_sec": "slow",
+                    "head_attempts": "2",
+                    "crawl_page_limit": 0,
+                    "forum_sections": [["https://f.example/22", "themes"], "мусор"],
+                    "mirrors_enabled": "yes",
+                    "mirrors": "https://m.example/{url}",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg = config.load()
+    assert cfg.github_token == "ghp_keep"
+    s = cfg.sources
+    assert s.head_timeout_sec == 5.0
+    assert s.head_attempts == 2
+    assert s.crawl_page_limit == 3
+    assert s.forum_sections == [["https://f.example/22", "themes"]]
+    assert s.mirrors_enabled is True
+    assert s.mirrors == ["https://m.example/{url}"]
+    assert not cfg_path.with_suffix(".json.bad").exists()
+
+
+def test_config_wrong_types_in_plain_fields_do_not_crash(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg_path = _isolate(tmp_path, monkeypatch)
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "github_token": None,
+                "vk_group": 42,
+                "vk_token": ["x"],
+                "check_updates": "no",
+                "telegram_channels": 5,
+                "language": None,
+                "palette": 7,
+                "catalog_source_filter": None,
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg = config.load()
+    assert cfg.github_token == ""
+    assert cfg.vk_group == "" and cfg.vk_token == ""
+    assert cfg.check_updates is False
+    assert cfg.telegram_channels == []
+    assert cfg.language == "system"
+    assert cfg.palette == "neon"
+    assert cfg.catalog_source_filter == ""
+
+
+def test_broken_utf8_files_do_not_crash(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Не-UTF-8 в кэше, журнале и списке папок — пусто, без падения."""
+    from core import journal
+    from crawler import page_cache
+    from crawler.yandex_disk import YandexDiskCrawler
+
+    page_file = tmp_path / "page_cache.json"
+    page_file.write_bytes(b"\xff\xfe\x00not utf8")
+    monkeypatch.setattr(page_cache, "cache_path", lambda: page_file)
+    assert page_cache.read("https://example.test/a") is None
+    page_cache.write("https://example.test/a", {"title": "A"})
+    assert page_cache.read("https://example.test/a") == {"title": "A"}
+
+    jfile = tmp_path / "journal.jsonl"
+    jfile.write_bytes(b"\xff\xfe\x00")
+    monkeypatch.setattr(journal, "JOURNAL_PATH", jfile)
+    assert journal.read_all() == []
+    assert journal.installed_state() == {}
+
+    broken = tmp_path / "folders.txt"
+    broken.write_bytes(b"\xff\xfe\x00")
+    assert YandexDiskCrawler._read_lines(broken) == []
+
+
 def test_shorten_keeps_extension() -> None:
     long_name = "a" * 300 + ".zip"
     out = _shorten(long_name)

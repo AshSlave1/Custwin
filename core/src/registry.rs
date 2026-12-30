@@ -403,3 +403,57 @@ mod win {
 }
 
 pub use win::{delete_value, dump_tree, read_value, restore_tree, set_value};
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_known_roots_case_insensitively() {
+        assert_eq!(RegRoot::parse("HKCU").unwrap(), RegRoot::Hkcu);
+        assert_eq!(RegRoot::parse("hkcu").unwrap(), RegRoot::Hkcu);
+        assert_eq!(RegRoot::parse("HKEY_CURRENT_USER").unwrap(), RegRoot::Hkcu);
+        assert_eq!(RegRoot::parse("HKLM").unwrap(), RegRoot::Hklm);
+        assert_eq!(RegRoot::parse("hkey_local_machine").unwrap(), RegRoot::Hklm);
+    }
+
+    #[test]
+    fn unknown_root_is_rejected_with_name() {
+        let err = RegRoot::parse("HKCR").unwrap_err();
+        assert!(matches!(err, CoreError::Validation(_)));
+        assert!(err.to_string().contains("HKCR"));
+    }
+
+    #[test]
+    fn reg_value_serde_roundtrip() {
+        let values = vec![
+            RegValue::Sz("привет".into()),
+            RegValue::ExpandSz(r"%SystemRoot%\x".into()),
+            RegValue::MultiSz(vec!["a".into(), "b".into()]),
+            RegValue::Dword(u32::MAX),
+            RegValue::Qword(0x0123_4567_89AB_CDEF),
+            RegValue::Binary(vec![0, 1, 255]),
+        ];
+        for value in values {
+            let json = serde_json::to_string(&value).unwrap();
+            let back: RegValue = serde_json::from_str(&json).unwrap();
+            assert_eq!(back, value);
+        }
+    }
+
+    #[test]
+    fn reg_value_json_shape_is_stable() {
+        assert_eq!(
+            serde_json::to_string(&RegValue::Dword(7)).unwrap(),
+            r#"{"type":"Dword","data":7}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&RegValue::Sz("x".into())).unwrap(),
+            r#"{"type":"Sz","data":"x"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&RegValue::MultiSz(vec!["a".into()])).unwrap(),
+            r#"{"type":"MultiSz","data":["a"]}"#
+        );
+    }
+}

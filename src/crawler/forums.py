@@ -5,21 +5,34 @@
 URL разделов задаются пользователем в config (не хардкодим чужие разделы).
 
 За одно обновление первые MAX_ENRICH_PER_REFRESH тем открываются целиком:
-оттуда берутся описание и превью-картинка.
+оттуда берутся описание, превью-картинка и ссылка на вложение-пакет.
 """
 from __future__ import annotations
+
+import re
+from urllib.parse import urljoin
 
 import httpx
 from selectolax.lexbor import LexborHTMLParser
 
+from assets import strings
 from catalog.models import CatalogItem
 from catalog.os_target import parse_os_target
+from crawler import page_cache
 from crawler.base import BaseCrawler
 
 #: Сколько тем за одно обновление открываем ради описания и превью.
 MAX_ENRICH_PER_REFRESH = 15
 
-_USER_AGENT = {"User-Agent": "Mozilla/5.0 Veneer"}
+#: Ссылка на вложение темы: файл кастомизации или прямая download-ссылка форума.
+_ATTACHMENT_LINK_RE = re.compile(
+    r"(?:\.(?:zip|7z|theme|themepack|msstyles|cur|ani|wav|ip)(?:$|[?#])"
+    r"|/download/|/attachment|/attachments/|/dl/|do=download"
+    r"|module=attach|attach_id=)",
+    re.IGNORECASE,
+)
+
+_USER_AGENT = {"User-Agent": f"Mozilla/5.0 {strings.USER_AGENT}"}
 
 
 class ForumsCrawler(BaseCrawler):
@@ -54,6 +67,11 @@ class ForumsCrawler(BaseCrawler):
     async def _enrich(self, client: httpx.AsyncClient, items: list[CatalogItem]) -> None:
         """Докачивает описание и превью со страниц тем (первые N за обновление)."""
         for it in items[:MAX_ENRICH_PER_REFRESH]:
+            cached = page_cache.read(it.source_url)
+            if cached is not None:
+                _apply_topic(it, cached)
+                if it.download_url:
+                    continue  # страница уже разобрана раньше — сеть не нужна
             try:
                 r = await client.get(it.source_url, timeout=10, headers=_USER_AGENT)
             except httpx.HTTPError:
@@ -61,12 +79,29 @@ class ForumsCrawler(BaseCrawler):
             if r.status_code != 200:
                 continue
             desc, preview = parse_topic_detail(r.text, it.source_url)
-            if desc:
-                it.description = desc
-            if preview:
-                it.preview_url = preview
-            if it.os_target == "unknown":
-                it.os_target = parse_os_target(it.title, desc)
+            attachment = parse_topic_attachment(r.text, it.source_url)
+            fields = {
+                "description": desc,
+                "preview_url": preview,
+                "download_url": attachment,
+            }
+            page_cache.write(it.source_url, fields)
+            _apply_topic(it, fields)
+
+
+def _apply_topic(item: CatalogItem, fields: dict[str, str]) -> None:
+    """Перенести поля страницы темы в карточку (не перетирая известное)."""
+    desc = fields.get("description", "")
+    preview = fields.get("preview_url", "")
+    attachment = fields.get("download_url", "")
+    if desc and not item.description:
+        item.description = desc
+    if preview and not item.preview_url:
+        item.preview_url = preview
+    if attachment:
+        item.download_url = attachment
+    if item.os_target == "unknown":
+        item.os_target = parse_os_target(item.title, desc)
 
 
 def parse_topic_list(html: str, base_url: str, category: str) -> list[CatalogItem]:
@@ -137,3 +172,36 @@ def parse_topic_detail(html: str, base_url: str) -> tuple[str, str]:
         preview = src
         break
     return desc, preview
+
+
+def parse_topic_attachment(html: str, base_url: str) -> str:
+    """Найти ссылку на вложение (файл пакета) на странице темы.
+
+    Ссылка с «пакетным» расширением важнее общей ссылки на вложение (та может
+    вести на страницу загрузки форума). При незнакомой вёрстке возвращает ""
+    — честно деградирует, ничего не выдумывая.
+    """
+    tree = LexborHTMLParser(html or "")
+    package_re = re.compile(
+        r"\.(?:zip|7z|theme|themepack|msstyles|cur|ani|wav|ip)(?:$|[?#])", re.IGNORECASE
+    )
+    fallback = ""
+    for a in tree.css("a[href]"):
+        href = str(a.attributes.get("href", ""))
+        if not href:
+            continue
+        absolute = _absolute_link(href, base_url)
+        if package_re.search(href):
+            return absolute
+        if not fallback and _ATTACHMENT_LINK_RE.search(href):
+            fallback = absolute
+    return fallback
+
+
+def _absolute_link(href: str, base_url: str) -> str:
+    """Сделать относительную/протокол-независимую ссылку абсолютной."""
+    if href.startswith("//"):
+        return "https:" + href
+    if href.startswith("http"):
+        return href
+    return urljoin(base_url, href)

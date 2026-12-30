@@ -17,7 +17,7 @@ Modifications made for Veneer (file names, headers, event name, debug prefix,
 proxy CLSID path) and the full source code of both DLLs are in the
 `native/` directory of the public repository:
 
-<https://github.com/AshSlave1/Custwin/tree/main/native>
+<https://github.com/AshSlave1/Veneer/tree/main/native>
 
 The DLLs are separate files and can be replaced by any build made from that
 source, as allowed by LGPL-2.1. The rest of Veneer (Python UI, Rust core) is

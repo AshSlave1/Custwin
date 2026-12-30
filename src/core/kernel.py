@@ -54,8 +54,10 @@ class SystemInfo:
 def _require() -> Any:
     if _core is None:
         raise KernelUnavailable(
-            "Rust-ядро (veneer_core) не собрано. Выполните `maturin develop` в папке core/ "
-            "(см. README.md, раздел «Сборка за 5 команд»)."
+            strings.kernel_message(
+                "Rust-ядро (veneer_core) не собрано. Выполните `maturin develop` в папке core/ "
+                "(см. README.md, раздел «Сборка за 5 команд»)."
+            )
         )
     return _core
 
@@ -103,43 +105,99 @@ def restore_snapshot(snapshot_id: str) -> dict[str, Any]:
     return dict(_require().restore_snapshot(snapshot_id))
 
 
+#: Семейство текущей ОС для сортировки по совместимости ("win10" | "win11").
+def os_family() -> str:
+    """Текущее семейство Windows; без ядра — честный дефолт `win10`."""
+    if _core is None:
+        return "win10"
+    try:
+        return "win11" if get_system_info().is_windows_11 else "win10"
+    except Exception:
+        return "win10"
+
+
 def list_snapshots() -> list[dict[str, Any]]:
     """Все снапшоты (новые первыми)."""
     return [dict(d) for d in _require().list_snapshots()]
 
 
-def apply(category: str, **payload: Any) -> dict[str, Any]:
+def plan_taskbar_tweak(name: str, value: int) -> dict[str, Any]:
+    """Построить dry-run отчёт для твика панели задач без изменения системы."""
+    return dict(_require().plan_taskbar_tweak(name, value))
+
+
+#: Режимы применения, которые понимает ядро.
+TARGETS: frozenset[str] = frozenset({"live", "sandbox", "dry_run"})
+
+
+def _target(target: str) -> str:
+    """Проверить режим до вызова ядра: опечатка не должна дойти до WinAPI."""
+    if target not in TARGETS:
+        raise ValueError(
+            strings.kernel_message(
+                f"неизвестный режим применения: {target}; допустимы live, sandbox, dry_run"
+            )
+        )
+    return target
+
+
+def apply(
+    category: str,
+    target: str = "live",
+    **payload: Any,
+) -> dict[str, Any]:
     """Единая точка применения: маршрутизация по категории в функции ядра.
 
-    Все вызовы уже снимают снапшот внутри ядра (правило 2) и делают
+    `target` — режим: `live` (по умолчанию, меняет профиль пользователя),
+    `sandbox` (изолированные копии в HKCU\\Software\\Veneer\\Sandbox и рабочей
+    папке) или `dry_run` (только план, система не читается и не меняется).
+
+    Все живые вызовы уже снимают снапшот внутри ядра (правило 2) и делают
     автооткат при сбое промежуточного шага.
     """
     k = _require()
+    mode = _target(target)
     if category == "cursors":
-        return dict(k.apply_cursor_scheme(payload["name"], payload["entries"]))
+        return dict(k.apply_cursor_scheme(payload["name"], payload["entries"], mode))
     if category == "sounds":
-        return dict(k.apply_sound_scheme(payload["name"], payload["entries"]))
+        return dict(k.apply_sound_scheme(payload["name"], payload["entries"], mode))
     if category == "wallpaper":
-        return dict(k.apply_wallpaper(payload["path"], payload.get("style", "fill")))
+        return dict(
+            k.apply_wallpaper(payload["path"], payload.get("style", "fill"), mode)
+        )
     if category == "accents":
         return dict(
             k.apply_accent(
                 payload["hex"],
                 payload.get("on_taskbar", True),
                 payload.get("on_titlebars", False),
+                mode,
             )
         )
     if category == "taskbar":
-        return dict(k.apply_taskbar_tweak(payload["name"], int(payload["value"])))
+        return dict(
+            k.apply_taskbar_tweak(payload["name"], int(payload["value"]), mode)
+        )
     if category == "icons":
         if "path" in payload:
-            return dict(k.apply_icon_pack(payload["path"]))
-        return dict(k.set_lnk_icon(payload["lnk"], payload["icon"], int(payload.get("index", 0))))
+            return dict(k.apply_icon_pack(payload["path"], mode))
+        return dict(
+            k.set_lnk_icon(
+                payload["lnk"], payload["icon"], int(payload.get("index", 0)), mode
+            )
+        )
     if category == "themes":
         if payload.get("is_msstyles"):
-            return dict(k.apply_unsigned_msstyles(payload["path"]))
-        return dict(k.apply_theme_file(payload["path"]))
-    raise ValueError(f"неизвестная категория применения: {category}")
+            return dict(k.apply_unsigned_msstyles(payload["path"], 0, 0, mode))
+        return dict(k.apply_theme_file(payload["path"], mode))
+    raise ValueError(
+        strings.kernel_message(f"неизвестная категория применения: {category}")
+    )
+
+
+def install_theme_files(theme_dir: str, target: str = "live") -> dict[str, Any]:
+    """Установить файлы темы из каталога (в песочницу — без прав администратора)."""
+    return dict(_require().install_theme_files(theme_dir, _target(target)))
 
 
 def get_theme_hook_status() -> dict[str, Any]:
@@ -164,9 +222,3 @@ def install_theme_hook(source_dir: str | None = None, replace_foreign: bool = Fa
 def uninstall_theme_hook(install_snapshot: str) -> dict[str, Any]:
     """Снять хук темы по снапшоту, снятому при установке (snapshot_id из install)."""
     return dict(_require().uninstall_theme_hook(install_snapshot))
-
-
-def fix_msstyles_signature(path: str) -> str | None:
-    """Дописать трейлер подписи в .msstyles (id снапшота файла или None)."""
-    snapshot_id: str | None = _require().fix_msstyles_signature(path)
-    return snapshot_id

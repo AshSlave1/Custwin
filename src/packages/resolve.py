@@ -181,9 +181,9 @@ def resolve_item(
         progress(strings.PIPELINE_PARSE)
     payload, warnings = builder(pkg_dir, files, item)
     if not payload:
-        hint = " ".join(warnings) if warnings else ""
+        hint = " ".join(strings.kernel_message(warning) for warning in warnings) if warnings else ""
         raise PackageError(
-            "в пакете не нашлось ничего применимого для этой категории"
+            strings.kernel_message("в пакете не нашлось ничего применимого для этой категории")
             + (f". {hint}" if hint else "")
         )
 
@@ -200,3 +200,96 @@ def resolve_item(
         source_dir=pkg_dir,
         is_msstyles=is_msstyles,
     )
+
+
+def resolve_local(
+    path: Path | str,
+    category: str,
+    title: str | None = None,
+    *,
+    dest_root: Path | None = None,
+    progress: ProgressFn | None = None,
+) -> ResolvedPackage:
+    """Установка из локального файла/папки: без сети, тот же разбор и валидация.
+
+    Zip распаковывается в кеш пакета, файл/папка используются как есть.
+    Категория выбирается вызывающим (кнопка «Из файла» спрашивает её в UI).
+    """
+    src = Path(path)
+    if not src.exists():
+        raise PackageError(strings.kernel_message("файл не найден"))
+    if category not in BUILDERS:
+        raise PackageError(f"для категории «{category}» ещё нет парсера пакетов")
+    if progress is not None:
+        progress(strings.PIPELINE_UNPACK)
+    name = title or src.name
+    item = CatalogItem(
+        title=name,
+        category=category,
+        source_url="",
+        download_url="",
+    )
+    pkg_dir = package_dir(
+        CatalogItem(title=name, category=category, source_url="", download_url=f"local:{src.as_posix()}"),
+        dest_root,
+    )
+    if pkg_dir.exists():
+        for stale in pkg_dir.iterdir():
+            if stale.is_file():
+                stale.unlink(missing_ok=True)
+            else:
+                import shutil
+
+                shutil.rmtree(stale, ignore_errors=True)
+    pkg_dir.mkdir(parents=True, exist_ok=True)
+
+    if src.is_dir():
+        files = _copy_into(src, pkg_dir)
+    elif src.suffix.lower() == ".zip" or zipfile.is_zipfile(src):
+        files = safe_extract(src, pkg_dir)
+    else:
+        files = _copy_into(src.parent, pkg_dir, only=src)
+
+    ok, reason = validate_package_contents(files, category)
+    if not ok:
+        raise PackageError(reason)
+    _write_manifest(pkg_dir, files)
+
+    if progress is not None:
+        progress(strings.PIPELINE_PARSE)
+    builder = BUILDERS[category]
+    payload, warnings = builder(pkg_dir, files, item)
+    if not payload:
+        hint = " ".join(strings.kernel_message(warning) for warning in warnings) if warnings else ""
+        raise PackageError(
+            strings.kernel_message("в пакете не нашлось ничего применимого для этой категории")
+            + (f". {hint}" if hint else "")
+        )
+    is_msstyles = bool(payload.pop("is_msstyles", False))
+    return ResolvedPackage(
+        category=category,
+        title=name,
+        payload=payload,
+        files=files,
+        warnings=warnings,
+        source_dir=pkg_dir,
+        is_msstyles=is_msstyles,
+    )
+
+
+def _copy_into(src_dir: Path, pkg_dir: Path, *, only: Path | None = None) -> list[Path]:
+    """Скопировать файлы источника в кеш пакета (папка или один файл)."""
+    import shutil
+
+    copied: list[Path] = []
+    candidates = [only] if only is not None else [p for p in src_dir.rglob("*") if p.is_file()]
+    for source in candidates:
+        if not source.is_file():
+            continue
+        rel = source.name if only is not None else source.relative_to(src_dir)
+        target = pkg_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if source.resolve() != target.resolve():
+            shutil.copy2(source, target)
+        copied.append(target)
+    return copied

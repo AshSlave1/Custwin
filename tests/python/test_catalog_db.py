@@ -96,3 +96,119 @@ def test_source_status_roundtrip(tmp_path: Path) -> None:
     assert st["available"] == 0
     assert "5" in str(st["note"])
     db.close()
+
+
+def _rich_item(
+    title: str,
+    url: str,
+    *,
+    category: str = "themes",
+    rating: float = 1.0,
+    source: str = "github",
+    os_target: str = "unknown",
+    download: str = "",
+    added_at: float = 100.0,
+) -> CatalogItem:
+    return CatalogItem(
+        title=title,
+        category=category,
+        source_url=url,
+        source=source,
+        rating=rating,
+        os_target=os_target,
+        download_url=download,
+        added_at=added_at,
+    )
+
+
+def _titles(items: list[CatalogItem]) -> list[str]:
+    return [i.title for i in items]
+
+
+def test_sort_modes(tmp_path: Path) -> None:
+    db = CatalogDb(tmp_path / "c.sqlite3")
+    db.upsert_items([
+        _rich_item("Beta", "https://x/1", rating=2.0, source="vk", added_at=3.0),
+        _rich_item("alpha", "https://x/2", rating=5.0, source="github", added_at=1.0),
+        _rich_item("Gamma", "https://x/3", rating=1.0, source="7themes", added_at=2.0),
+    ])
+    assert _titles(db.query(sort="rating")) == ["alpha", "Beta", "Gamma"]
+    assert _titles(db.query(sort="name")) == ["alpha", "Beta", "Gamma"]
+    assert _titles(db.query(sort="added")) == ["Beta", "Gamma", "alpha"]
+    assert _titles(db.query(sort="source")) == ["Gamma", "alpha", "Beta"]
+    # Неизвестный ключ честно падает на рейтинг, а не сыпется исключением.
+    assert _titles(db.query(sort="bogus")) == ["alpha", "Beta", "Gamma"]
+    db.close()
+
+
+def test_applicable_sort_and_link_filter(tmp_path: Path) -> None:
+    db = CatalogDb(tmp_path / "c.sqlite3")
+    db.upsert_items([
+        _rich_item("NoPackage", "https://x/1", rating=5.0),
+        _rich_item("HasPackage", "https://x/2", rating=1.0, download="https://x/p.zip"),
+    ])
+    assert _titles(db.query(sort="applicable")) == ["HasPackage", "NoPackage"]
+    assert _titles(db.query(link_filter="with")) == ["HasPackage"]
+    assert _titles(db.query(link_filter="without")) == ["NoPackage"]
+    # Без фильтра — дефолтная сортировка по рейтингу (у NoPackage он выше).
+    assert _titles(db.query(link_filter="any")) == ["NoPackage", "HasPackage"]
+    db.close()
+
+
+def test_os_filter(tmp_path: Path) -> None:
+    db = CatalogDb(tmp_path / "c.sqlite3")
+    db.upsert_items([
+        _rich_item("Win10Only", "https://x/1", os_target="win10"),
+        _rich_item("Win11Only", "https://x/2", os_target="24H2"),
+        _rich_item("Both", "https://x/3", os_target="22H2"),
+        _rich_item("Unknown", "https://x/4", os_target="unknown"),
+    ])
+    assert set(_titles(db.query(os_filter="win10"))) == {"Win10Only", "Both"}
+    assert set(_titles(db.query(os_filter="win11"))) == {"Win11Only", "Both"}
+    assert len(db.query(os_filter="any")) == 4
+    db.close()
+
+
+def test_compat_sort_prefers_matching_family_then_unknown_last(tmp_path: Path) -> None:
+    db = CatalogDb(tmp_path / "c.sqlite3")
+    db.upsert_items([
+        _rich_item("Win11Only", "https://x/1", os_target="win11", rating=5.0),
+        _rich_item("Win10Only", "https://x/2", os_target="win10", rating=1.0),
+        _rich_item("Unknown", "https://x/3", os_target="unknown", rating=9.0),
+    ])
+    assert _titles(db.query(sort="compat", os_family="win10")) == [
+        "Win10Only", "Win11Only", "Unknown",
+    ]
+    assert _titles(db.query(sort="compat", os_family="win11")) == [
+        "Win11Only", "Win10Only", "Unknown",
+    ]
+    db.close()
+
+
+def test_installed_filter(tmp_path: Path) -> None:
+    db = CatalogDb(tmp_path / "c.sqlite3")
+    db.upsert_items([
+        _rich_item("A", "https://x/1"),
+        _rich_item("B", "https://x/2"),
+        _rich_item("C", "https://x/3", category="cursors"),
+    ])
+    installed = {("themes", "A")}
+    assert _titles(db.query(installed_filter="yes", installed=installed)) == ["A"]
+    assert set(_titles(db.query(installed_filter="no", installed=installed))) == {"B", "C"}
+    assert db.query(installed_filter="yes", installed=set()) == []
+    assert len(db.query(installed_filter="no", installed=set())) == 3
+    db.close()
+
+
+def test_source_filter_and_sources_listing(tmp_path: Path) -> None:
+    db = CatalogDb(tmp_path / "c.sqlite3")
+    db.upsert_items([
+        _rich_item("FromGH", "https://x/1", source="github"),
+        _rich_item("FromVK", "https://x/2", source="vk"),
+        _rich_item("CursorGH", "https://x/3", source="github", category="cursors"),
+    ])
+    assert db.sources("themes") == ["github", "vk"]
+    assert db.sources() == ["github", "vk"]
+    assert db.sources("sounds") == []
+    assert _titles(db.query(source="vk")) == ["FromVK"]
+    db.close()

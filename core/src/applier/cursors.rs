@@ -10,7 +10,8 @@ use crate::error::CoreResult;
 use crate::registry::{self, RegRoot, RegValue};
 use crate::snapshot;
 
-use super::{broadcast_setting_change, cust_subdir, ApplyReport};
+use super::scope::{self, reg_path};
+use super::{broadcast_setting_change, ApplyReport, Target};
 
 const CURSORS_KEY: &str = r"Control Panel\Cursors";
 
@@ -20,34 +21,77 @@ pub const CURSOR_ROLES: [&str; 16] = [
     "SizeNS", "SizeWE", "SizeNWSE", "SizeNESW", "SizeAll", "UpArrow", "Hand", "Person",
 ];
 
-/// Применить схему курсоров.
+/// Применить схему курсоров в профиль пользователя.
 /// `files`: пары (роль из CURSOR_ROLES, путь к .cur/.ani в пакете).
 pub fn apply_cursor_scheme(scheme_name: &str, files: &[(String, PathBuf)]) -> CoreResult<ApplyReport> {
+    apply_cursor_scheme_target(scheme_name, files, Target::Live)
+}
+
+/// Применить схему курсоров в выбранном режиме.
+pub fn apply_cursor_scheme_target(
+    scheme_name: &str,
+    files: &[(String, PathBuf)],
+    target: Target,
+) -> CoreResult<ApplyReport> {
     // Шаг 0 (до любых изменений): снапшот ветки Cursors + целевых файлов.
-    let dest_dir = cust_subdir("cursors")?.join(sanitize(scheme_name));
+    let dest_dir = scope::work_dir(target, "cursors")?.join(sanitize(scheme_name));
     // Расширение — как у исходника (.cur или .ani): откат должен знать про .ani тоже,
     // иначе файл, которого не было до применения, останется лежать.
     let touched: Vec<PathBuf> = dest_paths(&dest_dir, files);
+
+    if target == Target::DryRun {
+        let mut steps: Vec<String> = files
+            .iter()
+            .map(|(role, src)| {
+                let ext = src.extension().and_then(|e| e.to_str()).unwrap_or("cur");
+                format!(
+                    "план: файл курсора {role} {} → {}",
+                    source_hint(src),
+                    dest_dir.join(format!("{role}.{ext}")).display()
+                )
+            })
+            .collect();
+        steps.push(format!(
+            "план: HKCU\\{} → {} значений",
+            reg_path(target, CURSORS_KEY),
+            files.len()
+        ));
+        steps.push("план: SystemParametersInfoW(SPI_SETCURSORS) + WM_SETTINGCHANGE".into());
+        return Ok(ApplyReport {
+            snapshot_id: String::new(),
+            steps_done: steps,
+            auto_rolled_back: false,
+            message: format!(
+                "План схемы курсоров «{scheme_name}»: {} файлов; курсоры не изменялись.",
+                files.len()
+            ),
+        });
+    }
+
     let destinations = touched.clone();
-    let snap = snapshot::create_snapshot(
+    let cursors_key = reg_path(target, CURSORS_KEY);
+    let snap = scope::snapshot(
         &format!("курсоры: {scheme_name}"),
         "cursors",
-        &[(RegRoot::Hkcu, CURSORS_KEY.to_string())],
+        &[(RegRoot::Hkcu, cursors_key.clone())],
         &touched,
+        target,
     )?;
-    let snap_id = snap.id.clone();
+    let snap_id = scope::snapshot_id(&snap);
 
     let mut steps: Vec<String> = Vec::new();
     let rollback = |done: &[String]| -> CoreResult<()> {
         // Полный откат = восстановление снапшота (ветка + файлы).
         let _ = done;
-        snapshot::restore_snapshot(&snap_id)?;
-        broadcast_setting_change("Cursors")?;
+        if !snap_id.is_empty() {
+            snapshot::restore_snapshot(&snap_id)?;
+        }
+        scope::notify("Cursors", target)?;
         Ok(())
     };
 
     let file_steps = files.len();
-    let total = file_steps + 2; // файлы + реестр + broadcast
+    let total = file_steps + 2; // файлы + реестр + применение
     let result = super::run_steps(
         &mut steps,
         |i| {
@@ -62,16 +106,22 @@ pub fn apply_cursor_scheme(scheme_name: &str, files: &[(String, PathBuf)]) -> Co
                     let dest = &destinations[i];
                     registry::set_value(
                         RegRoot::Hkcu,
-                        CURSORS_KEY,
+                        &cursors_key,
                         role,
                         &RegValue::ExpandSz(dest.display().to_string()),
                     )?;
                 }
-                Ok("реестр HKCU\\Control Panel\\Cursors обновлён".into())
+                Ok(format!("реестр HKCU\\{cursors_key} обновлён"))
             } else {
-                spi_set_cursors()?;
-                broadcast_setting_change("Cursors")?;
-                Ok("SPI_SETCURSORS + WM_SETTINGCHANGE разосланы".into())
+                if target == Target::Live {
+                    spi_set_cursors()?;
+                }
+                scope::notify("Cursors", target)?;
+                Ok(if target == Target::Live {
+                    "SPI_SETCURSORS + WM_SETTINGCHANGE разосланы".into()
+                } else {
+                    "песочница: файлы и реестр изолированы, курсоры системы не тронуты".into()
+                })
             }
         },
         rollback,
@@ -83,7 +133,11 @@ pub fn apply_cursor_scheme(scheme_name: &str, files: &[(String, PathBuf)]) -> Co
             snapshot_id: snap_id,
             steps_done: steps,
             auto_rolled_back: false,
-            message: format!("Схема курсоров «{scheme_name}» применена."),
+            message: if target == Target::Live {
+                format!("Схема курсоров «{scheme_name}» применена.")
+            } else {
+                format!("Схема курсоров «{scheme_name}» применена в песочнице (система не изменена).")
+            },
         }),
         Err(e) => {
             // run_steps уже выполнил откат; помечаем отчёт.
@@ -92,6 +146,21 @@ pub fn apply_cursor_scheme(scheme_name: &str, files: &[(String, PathBuf)]) -> Co
             )))
         }
     }
+}
+
+/// Пометка источника в плане: существование проверяем, но не читаем файл.
+fn source_hint(src: &std::path::Path) -> String {
+    if src.is_file() {
+        src.display().to_string()
+    } else {
+        format!("{} (не найден)", src.display())
+    }
+}
+
+/// Перечитать курсоры из реестра (после отката снапшота).
+pub(crate) fn refresh() -> CoreResult<()> {
+    spi_set_cursors()?;
+    broadcast_setting_change("Cursors")
 }
 
 /// SystemParametersInfo(SPI_SETCURSORS) — заставить систему перечитать курсоры.
@@ -157,6 +226,25 @@ mod tests {
         let files = vec![("Arrow".to_string(), PathBuf::from("a/arrow"))];
         let got = dest_paths(dir, &files);
         assert_eq!(got[0], dir.join("Arrow.cur"));
+    }
+
+    #[test]
+    fn dry_run_cursors_plans_files_registry_and_refresh() {
+        let files = vec![
+            ("Arrow".to_string(), PathBuf::from("missing/arrow.cur")),
+            ("Wait".to_string(), PathBuf::from("missing/wait.ani")),
+        ];
+        let report = apply_cursor_scheme_target("Demo", &files, Target::DryRun).expect("план курсоров");
+        assert!(report.snapshot_id.is_empty());
+        assert_eq!(report.steps_done.len(), 4);
+        // План показывает живую ветку реестра, а не песочницу.
+        assert!(report.steps_done[2].contains(r"Control Panel\Cursors"));
+        assert!(!report.steps_done[2].contains("Sandbox"));
+        assert!(report.steps_done[2].contains("2 значений"));
+        assert!(report.steps_done[3].contains("SPI_SETCURSORS"));
+        // Отсутствующий источник честно помечен, а не выдан за готовый.
+        assert!(report.steps_done[0].contains("не найден"));
+        assert!(report.message.contains("не изменялись"));
     }
 
     #[test]

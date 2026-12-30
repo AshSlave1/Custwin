@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from assets import strings
 from core import config, updater
 from core.logger import get
+from ui.threads import TaskGuard, is_running
 
 log = get(__name__)
 
@@ -50,10 +51,10 @@ class CheckWorker(_UpdateWorker):
         try:
             self.finished.emit(updater.check_latest(self._repo, self._token))
         except updater.UpdateError as e:
-            self.failed.emit(str(e))
+            self.failed.emit(strings.kernel_message(str(e)))
         except Exception as e:  # поток не должен умирать молча
             log.exception("update check")
-            self.failed.emit(str(e))
+            self.failed.emit(strings.kernel_message(str(e)))
 
 
 class DownloadWorker(_UpdateWorker):
@@ -75,10 +76,10 @@ class DownloadWorker(_UpdateWorker):
             )
             self.finished.emit(path)
         except updater.UpdateError as e:
-            self.failed.emit(str(e))
+            self.failed.emit(strings.kernel_message(str(e)))
         except Exception as e:
             log.exception("update download")
-            self.failed.emit(str(e))
+            self.failed.emit(strings.kernel_message(str(e)))
 
 
 class UpdateDialog(QDialog):
@@ -148,9 +149,10 @@ class UpdateDialog(QDialog):
 
     # ── потоки ──────────────────────────────────────────────────────────────
     def _run(self, worker: QObject) -> None:
-        thread = QThread(self)
+        thread = QThread()
         self._thread = thread
         self._worker = worker
+        TaskGuard(thread, worker)
         # Пока идёт сеть, закрывать диалог нельзя: QThread не даст убить себя
         # посреди работы. Кнопка гаснет — вместо молчаливого игнора клика.
         self._close_btn.setEnabled(False)
@@ -164,14 +166,12 @@ class UpdateDialog(QDialog):
         thread.start()
 
     def _on_thread_finished(self) -> None:
-        if self._thread is not None:
-            self._thread.deleteLater()
         self._thread = None
         self._worker = None
         self._close_btn.setEnabled(True)
 
     def _busy(self) -> bool:
-        return bool(self._thread and self._thread.isRunning())
+        return is_running(self._thread)
 
     # ── проверка ────────────────────────────────────────────────────────────
     def _start_check(self) -> None:
@@ -193,7 +193,7 @@ class UpdateDialog(QDialog):
             if self._stage == "download"
             else strings.UPDATE_FAILED
         )
-        self._message.setText(template.format(message=message))
+        self._message.setText(template.format(message=strings.kernel_message(message)))
         if self._stage == "download":
             self._install_btn.setEnabled(True)
         else:

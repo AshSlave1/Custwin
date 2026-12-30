@@ -1,39 +1,71 @@
 //! Иконки:
 //! * LNK — нативно через COM IShellLinkW (CoCreateInstance + SetIconLocation);
 //! * .ip-наборы (INI-формат IconPackager): применяем те записи, что ведут к
-//!   .lnk-целям; остальные честно помечаем «частичная поддержка»;
-//! * imageres.dll / shell32.dll — ТОЛЬКО экспериментальный режим (правило 5):
-//!   бэкап оригинала + точка восстановления + двойное подтверждение (флаг
-//!   приходит из UI, ядро само ничего «за пользователя» не решает).
-//!   Снятие владения WRP (TrustedInstaller) НЕ автоматизируем: если файл
-//!   защищён — возвращаем честную ошибку с инструкцией, а не обходим защиту.
-#![allow(unsafe_code)] // WinAPI: COM IShellLinkW, SRSetRestorePointW
+//!   .lnk-целям; остальные честно помечаем «частичная поддержка».
+//!
+//! Системные DLL (imageres.dll / shell32.dll) не подменяются: файлы защищены
+//! WRP (TrustedInstaller), и Veneer не снимает с них владение.
+#![allow(unsafe_code)] // WinAPI: COM IShellLinkW
 
 use std::path::{Path, PathBuf};
 
 use crate::error::{CoreError, CoreResult};
 use crate::snapshot;
 
-use super::ApplyReport;
+use super::scope;
+use super::{ApplyReport, Target};
 
 /// Установить иконку .lnk-ярлыка (нативный механизм IShellLink).
 pub fn set_lnk_icon(lnk_path: &Path, icon_file: &Path, icon_index: i32) -> CoreResult<ApplyReport> {
+    set_lnk_icon_target(lnk_path, icon_file, icon_index, Target::Live)
+}
+
+/// Установить иконку ярлыка в выбранном режиме.
+///
+/// В песочнице правится копия ярлыка внутри рабочей папки, а оригинал остаётся
+/// нетронутым — иначе проверка «а что будет» меняла бы оболочку пользователя.
+pub fn set_lnk_icon_target(
+    lnk_path: &Path,
+    icon_file: &Path,
+    icon_index: i32,
+    target: Target,
+) -> CoreResult<ApplyReport> {
     if !lnk_path.exists() {
         return Err(CoreError::Validation(format!(
             "ярлык не найден: {}",
             lnk_path.display()
         )));
     }
+
+    if target == Target::DryRun {
+        return Ok(ApplyReport {
+            snapshot_id: String::new(),
+            steps_done: vec![format!(
+                "план: IShellLink::SetIconLocation({}, {icon_index}) для {}",
+                icon_file.display(),
+                lnk_path.display()
+            )],
+            auto_rolled_back: false,
+            message: "План иконки ярлыка построен; ярлык не изменялся.".into(),
+        });
+    }
+
+    let destination = match target {
+        Target::Sandbox => sandbox_lnk_copy(lnk_path)?,
+        Target::Live | Target::DryRun => lnk_path.to_path_buf(),
+    };
+
     // Снапшот файла ярлыка ДО изменения.
-    let snap = snapshot::create_snapshot(
-        &format!("иконка ярлыка: {}", lnk_path.display()),
+    let snap = scope::snapshot(
+        &format!("иконка ярлыка: {}", destination.display()),
         "icons",
         &[],
-        &[lnk_path.to_path_buf()],
+        &[destination.clone()],
+        target,
     )?;
-    let snap_id = snap.id.clone();
+    let snap_id = scope::snapshot_id(&snap);
 
-    match set_lnk_icon_native(lnk_path, icon_file, icon_index) {
+    match set_lnk_icon_native(&destination, icon_file, icon_index) {
         Ok(()) => Ok(ApplyReport {
             snapshot_id: snap_id,
             steps_done: vec![format!(
@@ -41,13 +73,31 @@ pub fn set_lnk_icon(lnk_path: &Path, icon_file: &Path, icon_index: i32) -> CoreR
                 icon_file.display()
             )],
             auto_rolled_back: false,
-            message: "Иконка ярлыка обновлена.".into(),
+            message: if target == Target::Live {
+                "Иконка ярлыка обновлена.".into()
+            } else {
+                format!("Иконка применена к копии в песочнице: {}", destination.display())
+            },
         }),
         Err(e) => {
-            let _ = snapshot::restore_snapshot(&snap_id);
+            if !snap_id.is_empty() {
+                let _ = snapshot::restore_snapshot(&snap_id);
+            }
             Err(CoreError::Validation(format!("{e} (ярлык восстановлен из снапшота)")))
         }
     }
+}
+
+/// Копия ярлыка в песочнице; имя сохраняем, чтобы отчёт читался.
+fn sandbox_lnk_copy(lnk_path: &Path) -> CoreResult<PathBuf> {
+    let dir = scope::work_dir(Target::Sandbox, "icons")?;
+    std::fs::create_dir_all(&dir)?;
+    let name = lnk_path
+        .file_name()
+        .ok_or_else(|| CoreError::Validation(format!("некорректный путь ярлыка: {}", lnk_path.display())))?;
+    let dest = dir.join(name);
+    std::fs::copy(lnk_path, &dest)?;
+    Ok(dest)
 }
 
 #[cfg(windows)]
@@ -167,7 +217,40 @@ fn safe_rel(base: &Path, rel: &str) -> Option<PathBuf> {
 
 /// Применить .ip-набор к .lnk-целям (остальные записи — честный отчёт «пропущено»).
 pub fn apply_icon_pack(base_dir: &Path, entries: &[IconPackEntry]) -> CoreResult<ApplyReport> {
-    let snap = snapshot::create_snapshot(
+    apply_icon_pack_target(base_dir, entries, Target::Live)
+}
+
+/// Применить .ip-набор в выбранном режиме.
+pub fn apply_icon_pack_target(
+    base_dir: &Path,
+    entries: &[IconPackEntry],
+    target: Target,
+) -> CoreResult<ApplyReport> {
+    if target == Target::DryRun {
+        let mut steps = Vec::with_capacity(entries.len());
+        for e in entries {
+            let applicable = safe_rel(base_dir, &e.target)
+                .filter(|p| p.extension().and_then(|s| s.to_str()) == Some("lnk"))
+                .filter(|p| p.exists());
+            steps.push(match applicable {
+                Some(path) => format!(
+                    "план: {} → {} (иконка {})",
+                    e.target,
+                    path.display(),
+                    e.icon
+                ),
+                None => format!("пропущено (не .lnk или отсутствует): {}", e.target),
+            });
+        }
+        return Ok(ApplyReport {
+            snapshot_id: String::new(),
+            steps_done: steps,
+            auto_rolled_back: false,
+            message: "План .ip-набора построен; ярлыки не изменялись.".into(),
+        });
+    }
+
+    let snap = scope::snapshot(
         "icon pack",
         "icons",
         &[],
@@ -176,19 +259,20 @@ pub fn apply_icon_pack(base_dir: &Path, entries: &[IconPackEntry]) -> CoreResult
             .filter_map(|e| safe_rel(base_dir, &e.target))
             .filter(|p| p.exists())
             .collect::<Vec<_>>(),
+        target,
     )?;
-    let snap_id = snap.id.clone();
+    let snap_id = scope::snapshot_id(&snap);
 
     let mut steps = Vec::new();
     for e in entries {
-        let (Some(target), Some(icon)) =
+        let (Some(target_link), Some(icon)) =
             (safe_rel(base_dir, &e.target), safe_rel(base_dir, &e.icon))
         else {
             steps.push(format!("пропущено (небезопасный путь): {}", e.target));
             continue;
         };
-        if target.extension().and_then(|s| s.to_str()) == Some("lnk") && target.exists() {
-            set_lnk_icon(&target, &icon, e.index)?;
+        if target_link.extension().and_then(|s| s.to_str()) == Some("lnk") && target_link.exists() {
+            set_lnk_icon_target(&target_link, &icon, e.index, target)?;
             steps.push(format!("{} → {}", e.target, e.icon));
         } else {
             // Честно: запись не применима нативно — не имитируем успех.
@@ -199,93 +283,12 @@ pub fn apply_icon_pack(base_dir: &Path, entries: &[IconPackEntry]) -> CoreResult
         snapshot_id: snap_id,
         steps_done: steps,
         auto_rolled_back: false,
-        message: "Icon pack применён к доступным ярлыкам.".into(),
+        message: if target == Target::Live {
+            "Icon pack применён к доступным ярлыкам.".into()
+        } else {
+            "Icon pack применён к копиям ярлыков в песочнице.".into()
+        },
     })
-}
-
-// ─── ЭКСПЕРИМЕНТАЛЬНЫЙ РЕЖИМ (правило 5) ────────────────────────────────────
-
-/// Шаг 1 экспериментального режима: бэкап системной DLL (imageres.dll)
-/// в снапшот. Вызывается ТОЛЬКО после двойного подтверждения в UI
-/// (флаг `user_double_confirmed` проверяется явно).
-pub fn experimental_backup_system_dll(dll_name: &str, user_double_confirmed: bool) -> CoreResult<String> {
-    if !user_double_confirmed {
-        return Err(CoreError::Validation(
-            "экспериментальный режим требует двойного подтверждения пользователя".into(),
-        ));
-    }
-    let allowed = ["imageres.dll", "shell32.dll"];
-    if !allowed.contains(&dll_name.to_ascii_lowercase().as_str()) {
-        return Err(CoreError::Validation(format!(
-            "экспериментальный режим разрешён только для {allowed:?}"
-        )));
-    }
-    let sysroot = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-    let src = PathBuf::from(sysroot).join("System32").join(dll_name);
-    if !src.exists() {
-        return Err(CoreError::Validation(format!("файл не найден: {}", src.display())));
-    }
-    let snap = snapshot::create_snapshot(
-        &format!("ЭКСПЕРИМЕНТАЛЬНО: бэкап {dll_name}"),
-        "icons-experimental",
-        &[],
-        &[src],
-    )?;
-    Ok(snap.id)
-}
-
-/// Шаг 2: создать точку восстановления системы перед заменой.
-#[cfg(windows)]
-pub fn experimental_create_restore_point(description: &str) -> CoreResult<()> {
-    use windows::Win32::System::Restore::*;
-
-    let wide: Vec<u16> = description.encode_utf16().chain(std::iter::once(0)).collect();
-    let mut point = RESTOREPOINTINFOW {
-        dwEventType: BEGIN_SYSTEM_CHANGE,
-        dwRestorePtType: APPLICATION_INSTALL,
-        llSequenceNumber: 0,
-        szDescription: [0; 256],
-    };
-    for (i, c) in wide.iter().take(256).enumerate() {
-        point.szDescription[i] = *c;
-    }
-    let mut status = STATEMGRSTATUS::default();
-    // SAFETY: point полностью инициализирован, описание нуль-терминировано и
-    // короче 256 символов; SRSetRestorePointW — штатный API точек восстановления.
-    let ok = unsafe { SRSetRestorePointW(&point, &mut status) };
-    if !ok.as_bool() {
-        return Err(CoreError::WinApi {
-            code: status.nStatus.0 as i64,
-            message: "не удалось создать точку восстановления (нужны права администратора?)".into(),
-        });
-    }
-    Ok(())
-}
-
-#[cfg(not(windows))]
-pub fn experimental_create_restore_point(_: &str) -> CoreResult<()> {
-    Err(CoreError::ModuleUnavailable(
-        "точки восстановления доступны только в Windows".into(),
-    ))
-}
-
-/// Шаг 3: попытаться заменить DLL из бэкапа-пака. Если файл защищён WRP —
-/// честная ошибка с инструкцией; владение TrustedInstaller НЕ снимаем.
-pub fn experimental_replace_system_dll(dll_name: &str, replacement: &Path) -> CoreResult<()> {
-    let sysroot = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
-    let dest = PathBuf::from(sysroot).join("System32").join(dll_name);
-    std::fs::copy(replacement, &dest).map_err(|e| {
-        CoreError::WinApi {
-            code: 5,
-            message: format!(
-                "запись в {} запрещена: файл защищён WRP (TrustedInstaller). \
-                 Veneer не снимает владение с системных файлов. Откат: \
-                 вкладка «Снапшоты» → восстановить бэкап, либо точка восстановления Windows. ({e})",
-                dest.display()
-            ),
-        }
-    })?;
-    Ok(())
 }
 
 #[cfg(test)]
@@ -314,14 +317,31 @@ mod tests {
     }
 
     #[test]
-    fn experimental_requires_confirmation() {
-        let r = experimental_backup_system_dll("imageres.dll", false);
-        assert!(matches!(r, Err(CoreError::Validation(_))));
-    }
+    fn dry_run_icon_pack_separates_applicable_and_skipped() {
+        let base = std::env::temp_dir().join(format!("veneer-ip-plan-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        std::fs::write(base.join("Real.lnk"), b"fake").unwrap();
 
-    #[test]
-    fn experimental_whitelist_only() {
-        let r = experimental_backup_system_dll("ntoskrnl.exe", true);
-        assert!(matches!(r, Err(CoreError::Validation(_))));
+        let entries = vec![
+            IconPackEntry {
+                target: "Real.lnk".into(),
+                icon: "pack.dll".into(),
+                index: 3,
+            },
+            IconPackEntry {
+                target: "Missing.lnk".into(),
+                icon: "pack.dll".into(),
+                index: 0,
+            },
+        ];
+        let report = apply_icon_pack_target(&base, &entries, Target::DryRun).expect("план .ip");
+        assert!(report.snapshot_id.is_empty());
+        assert!(report.steps_done[0].starts_with("план:"), "{:?}", report.steps_done);
+        assert!(report.steps_done[0].contains("pack.dll"));
+        assert!(report.steps_done[1].contains("пропущено"));
+        // Ярлык на диске не изменён.
+        assert_eq!(std::fs::read(base.join("Real.lnk")).unwrap(), b"fake");
+
+        let _ = std::fs::remove_dir_all(base);
     }
 }

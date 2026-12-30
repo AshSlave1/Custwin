@@ -18,10 +18,19 @@ BASE_DIR: Path = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / APP_NA
 LOGS_DIR: Path = BASE_DIR / "logs"
 SNAPSHOTS_DIR: Path = BASE_DIR / "snapshots"
 DOWNLOADS_DIR: Path = BASE_DIR / "downloads"
+PREVIEW_CACHE_DIR: Path = BASE_DIR / "preview_cache"
 DB_PATH: Path = BASE_DIR / "catalog.sqlite3"
 CONFIG_PATH: Path = BASE_DIR / "config.json"
 
 MIN_WINDOWS_BUILD = 18362  # 1903 — минимальная проверенная сборка Windows 10
+
+#: Допустимые значения сортировки/фильтров каталога (общие для config и catalog.db).
+CATALOG_SORT_KEYS: tuple[str, ...] = (
+    "rating", "name", "added", "source", "applicable", "compat",
+)
+CATALOG_OS_FILTERS: tuple[str, ...] = ("any", "win10", "win11")
+CATALOG_LINK_FILTERS: tuple[str, ...] = ("any", "with", "without")
+CATALOG_INSTALLED_FILTERS: tuple[str, ...] = ("any", "yes", "no")
 
 
 @dataclass
@@ -33,6 +42,9 @@ class SourcesConfig:
     deviantart_timeout_sec: float = 5.0  # нестабилен из РФ — короткий таймаут
     crawl_page_limit: int = 3
     forum_sections: list[list[str]] = field(default_factory=list)
+    #: Зеркала CDN для публичных ссылок GitHub (правило 4: без обхода блокировок).
+    mirrors_enabled: bool = False
+    mirrors: list[str] = field(default_factory=list)  # пусто = downloader.mirrors.DEFAULT_MIRRORS
 
 @dataclass
 class Config:
@@ -44,13 +56,21 @@ class Config:
     palette: str = "neon"  # neon | aurora | ember | graphite (ui/palettes.py)
     language: str = "system"  # "system" | "ru" | "en" (assets/strings.py)
     check_updates: bool = True  # тихая проверка обновлений при старте
-    experimental_icons: bool = False  # правило 5: выключено по умолчанию
+    telegram_channels: list[str] = field(default_factory=list)  # публичные каналы t.me/s/<имя>
+    vk_group: str = ""  # домен сообщества VK (без https://vk.com/)
+    vk_token: str = ""  # пользовательский токен VK (опционально, правило 6)
     sources: SourcesConfig = field(default_factory=SourcesConfig)
+    #: Вид каталога (сортировка/фильтры), сохраняется между запусками (3.8).
+    catalog_sort: str = "rating"
+    catalog_os_filter: str = "any"
+    catalog_link_filter: str = "any"
+    catalog_source_filter: str = ""
+    catalog_installed_filter: str = "any"
 
 
 def ensure_dirs() -> None:
     """Создать рабочие папки (идемпотентно)."""
-    for p in (BASE_DIR, LOGS_DIR, SNAPSHOTS_DIR, DOWNLOADS_DIR):
+    for p in (BASE_DIR, LOGS_DIR, SNAPSHOTS_DIR, DOWNLOADS_DIR, PREVIEW_CACHE_DIR):
         p.mkdir(parents=True, exist_ok=True)
 
 
@@ -82,6 +102,110 @@ def _clean_accent(value: object) -> str:
     return acc if _HEX_RE.match(acc) else ""
 
 
+def _clean_bool(value: object, default: bool) -> bool:
+    """Логическое из JSON: bool, «yes/no/1/0/true/false» или дефолт."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low in ("1", "true", "yes", "on", "да"):
+            return True
+        if low in ("0", "false", "no", "off", "нет"):
+            return False
+    return default
+
+
+def _clean_float(value: object, default: float, *, minimum: float = 0.0) -> float:
+    """Положительное число из JSON (строка «5» тоже поймёт), иначе дефолт."""
+    if isinstance(value, bool):
+        return default
+    num: float | None = None
+    if isinstance(value, (int, float)):
+        num = float(value)
+    elif isinstance(value, str):
+        try:
+            num = float(value.strip().replace(",", "."))
+        except ValueError:
+            return default
+    if num is None or num <= minimum:
+        return default
+    return num
+
+
+def _clean_int(value: object, default: int, *, minimum: int = 1) -> int:
+    """Целое не меньше minimum из JSON, иначе дефолт."""
+    if isinstance(value, bool):
+        return default
+    num: int | None = None
+    if isinstance(value, int):
+        num = value
+    elif isinstance(value, float) and value.is_integer():
+        num = int(value)
+    elif isinstance(value, str):
+        try:
+            num = int(value.strip())
+        except ValueError:
+            return default
+    if num is None or num < minimum:
+        return default
+    return num
+
+
+def _clean_str_list(value: object) -> list[str]:
+    """Список непустых строк; одиночную строку принимаем как список из одной."""
+    if isinstance(value, str):
+        items: list[object] = [value]
+    elif isinstance(value, (list, tuple)):
+        items = list(value)
+    else:
+        return []
+    out: list[str] = []
+    for item in items:
+        if isinstance(item, str) and item.strip():
+            out.append(item.strip())
+    return out
+
+
+def _clean_sections(value: object) -> list[list[str]]:
+    """Пары «URL раздела форума, категория»; мусор пропускается."""
+    if not isinstance(value, (list, tuple)):
+        return []
+    out: list[list[str]] = []
+    for entry in value:
+        if not isinstance(entry, (list, tuple)) or len(entry) < 2:
+            continue
+        url = entry[0].strip() if isinstance(entry[0], str) else ""
+        category = entry[1].strip() if isinstance(entry[1], str) else ""
+        if url and category:
+            out.append([url, category])
+    return out
+
+
+def _clean_sources(value: object) -> SourcesConfig:
+    """Собрать SourcesConfig из словаря, глотая битые/чужие поля.
+
+    Кривой раздел `sources` не должен ронять весь конфиг: иначе теряются
+    токены и настройки пользователя. Непонятные значения заменяются дефолтами
+    по одному полю.
+    """
+    if not isinstance(value, dict):
+        return SourcesConfig()
+    d = SourcesConfig()
+    return SourcesConfig(
+        head_timeout_sec=_clean_float(value.get("head_timeout_sec"), d.head_timeout_sec),
+        head_attempts=_clean_int(value.get("head_attempts"), d.head_attempts),
+        deviantart_timeout_sec=_clean_float(
+            value.get("deviantart_timeout_sec"), d.deviantart_timeout_sec
+        ),
+        crawl_page_limit=_clean_int(value.get("crawl_page_limit"), d.crawl_page_limit),
+        forum_sections=_clean_sections(value.get("forum_sections")),
+        mirrors_enabled=_clean_bool(value.get("mirrors_enabled"), d.mirrors_enabled),
+        mirrors=_clean_str_list(value.get("mirrors")),
+    )
+
+
 def load() -> Config:
     """Загрузить конфиг; при отсутствии/повреждении — дефолтный (с предупреждением в лог).
 
@@ -97,7 +221,7 @@ def load() -> Config:
         raw = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
         if not isinstance(raw, dict):
             raise TypeError("корень config.json — не объект")
-        sources = SourcesConfig(**raw.pop("sources", {}))
+        sources = _clean_sources(raw.pop("sources", None))
         known = {k: v for k, v in raw.items() if k in Config.__dataclass_fields__}
         cfg = Config(sources=sources, **known)
         if cfg.theme_mode not in ("light", "dark", "system"):
@@ -106,10 +230,24 @@ def load() -> Config:
             cfg.palette = "neon"
         if cfg.language not in ("system", "ru", "en"):
             cfg.language = "system"
-        cfg.check_updates = bool(cfg.check_updates)
+        for name in ("github_token", "vk_group", "vk_token"):
+            if not isinstance(getattr(cfg, name), str):
+                setattr(cfg, name, "")
+        cfg.telegram_channels = _clean_str_list(cfg.telegram_channels)
+        cfg.check_updates = _clean_bool(cfg.check_updates, True)
         cfg.accent_color = _clean_accent(cfg.accent_color)
+        if cfg.catalog_sort not in CATALOG_SORT_KEYS:
+            cfg.catalog_sort = "rating"
+        if cfg.catalog_os_filter not in CATALOG_OS_FILTERS:
+            cfg.catalog_os_filter = "any"
+        if cfg.catalog_link_filter not in CATALOG_LINK_FILTERS:
+            cfg.catalog_link_filter = "any"
+        if cfg.catalog_installed_filter not in CATALOG_INSTALLED_FILTERS:
+            cfg.catalog_installed_filter = "any"
+        if not isinstance(cfg.catalog_source_filter, str):
+            cfg.catalog_source_filter = ""
         return cfg
-    except (json.JSONDecodeError, TypeError, OSError) as e:
+    except (ValueError, TypeError, OSError) as e:
         # Повреждённый конфиг не должен ронять приложение.
         _log_corrupt(e)
         return Config()

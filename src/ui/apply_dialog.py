@@ -7,9 +7,11 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QObject, QThread, Signal
+from PySide6.QtCore import QObject, Qt, QThread, Signal
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -23,13 +25,83 @@ from PySide6.QtWidgets import (
 
 from assets import strings
 from catalog.models import CatalogItem
-from core import kernel
+from core import error_hints, kernel
 from core.logger import get
 from orchestrator.apply_flow import ApplyFlow, FlowError, FlowResult, rollback
 from packages.errors import PackageError
 from packages.resolve import ResolvedPackage, resolve_item
+from ui.threads import TaskGuard as _TaskGuard
 
 log = get(__name__)
+
+
+def _short_name(path: Path, source_dir: Path) -> str:
+    """Имя файла относительно каталога пакета (для предпросмотра)."""
+    try:
+        name = path.relative_to(source_dir)
+    except ValueError:
+        name = Path(path.name)
+    return str(name).replace("\\", "/")
+
+
+def _payload_preview(resolved: ResolvedPackage) -> list[str]:
+    """Расшифровка того, что именно уедет в систему (файл, события, роли)."""
+    payload = resolved.payload
+    entries = payload.get("entries")
+    if isinstance(entries, list) and entries:
+        pairs = [
+            (str(entry[0]), str(entry[1]))
+            for entry in entries
+            if isinstance(entry, (tuple, list)) and len(entry) >= 2
+        ]
+        if pairs:
+            header = (
+                strings.PACKAGE_PREVIEW_CURSOR_ROLES
+                if resolved.category == "cursors"
+                else strings.PACKAGE_PREVIEW_SOUND_EVENTS
+            )
+            shown = pairs[:30]
+            lines = [f"{header}: {len(pairs)}"]
+            lines.extend(
+                f"• {key} — {_short_name(Path(value), resolved.source_dir)}"
+                for key, value in shown
+            )
+            if len(pairs) > len(shown):
+                lines.append(strings.PACKAGE_PREVIEW_MORE.format(count=len(pairs) - len(shown)))
+            return lines
+    chosen = payload.get("path")
+    if chosen:
+        lines = [
+            f"{strings.PACKAGE_PREVIEW_SELECTED}: "
+            f"{_short_name(Path(str(chosen)), resolved.source_dir)}"
+        ]
+        if resolved.is_msstyles:
+            lines.append(strings.PACKAGE_PREVIEW_MSSTYLES)
+        return lines
+    return []
+
+
+def package_preview_text(resolved: ResolvedPackage, source: str = "") -> str:
+    """Собрать короткий предпросмотр состава и результата разбора пакета."""
+    files = [_short_name(path, resolved.source_dir) for path in resolved.files]
+    shown = files[:30]
+    text = [strings.PACKAGE_PREVIEW_TITLE]
+    if source:
+        text.append(f"{strings.PACKAGE_PREVIEW_SOURCE}: {source}")
+    text.append(f"{strings.PACKAGE_PREVIEW_FILES}: {len(files)}")
+    text.append("\n".join(f"• {name}" for name in shown) or "• —")
+    if len(files) > len(shown):
+        text.append(strings.PACKAGE_PREVIEW_MORE.format(count=len(files) - len(shown)))
+    summary = _payload_preview(resolved)
+    if summary:
+        text.append("\n".join(summary))
+    if resolved.warnings:
+        text.append(
+            f"{strings.APPLY_WARNINGS_PREFIX}:\n"
+            + "\n".join(f"• {strings.kernel_message(warning)}" for warning in resolved.warnings)
+        )
+    return "\n".join(text)
+
 
 def steps() -> list[str]:
     """Подписи шагов на текущем языке (лениво: язык выбирается до окна)."""
@@ -46,32 +118,6 @@ def is_msstyles_item(item: CatalogItem) -> bool:
     return bool(item.download_url) and item.download_url.lower().endswith(".msstyles")
 
 
-class _TaskGuard(QObject):
-    """Держит QThread и воркер живыми до `finished`.
-
-    QThread, припаркованный к диалогу, умирает вместе с ним и Qt падает
-    («QThread: Destroyed while thread is still running»). Гард живёт в
-    модульном реестре, поэтому переживает уничтожение диалога и прибирает
-    поток только после реального завершения.
-    """
-
-    def __init__(self, thread: QThread, worker: QObject) -> None:
-        super().__init__()
-        self._thread = thread
-        self._worker = worker
-        _LIVE_GUARDS.add(self)
-        thread.finished.connect(self._cleanup)
-
-    def _cleanup(self) -> None:
-        _LIVE_GUARDS.discard(self)
-        self._worker.deleteLater()
-        self._thread.deleteLater()
-
-
-#: Реестр живых гардов: без него Python собрал бы гард сразу после создания.
-_LIVE_GUARDS: set[_TaskGuard] = set()
-
-
 class ApplyWorker(QObject):
     """Воркер применения (отдельный поток).
 
@@ -84,10 +130,18 @@ class ApplyWorker(QObject):
     done = Signal(object)        # FlowResult
     error = Signal(str, bool)    # сообщение, deny?
 
-    def __init__(self, item: CatalogItem, confirm_warn: bool) -> None:
+    def __init__(
+        self,
+        item: CatalogItem,
+        confirm_warn: bool,
+        resolved: ResolvedPackage | None = None,
+        resolver_factory: Callable[[], ResolvedPackage] | None = None,
+    ) -> None:
         super().__init__()
         self._item = item
         self._confirm = confirm_warn
+        self._resolved = resolved
+        self._resolver_factory = resolver_factory
         self._cancel = threading.Event()
 
     def request_cancel(self) -> None:
@@ -98,6 +152,10 @@ class ApplyWorker(QObject):
         cancel = self._cancel
 
         def resolve() -> ResolvedPackage:
+            if self._resolved is not None:
+                return self._resolved
+            if self._resolver_factory is not None:
+                return self._resolver_factory()
             return resolve_item(
                 self._item,
                 progress=lambda text: self.progress.emit(text, self._prep_percent(text)),
@@ -124,12 +182,12 @@ class ApplyWorker(QObject):
                 self.error.emit(strings.APPLY_CANCELLED_BY_USER, False)
                 return
             deny = getattr(e, "deny", False)
-            self.error.emit(str(e), bool(deny))
+            self.error.emit(strings.kernel_message(str(e)), bool(deny))
         except kernel.KernelUnavailable as e:
-            self.error.emit(str(e), False)
+            self.error.emit(strings.kernel_message(str(e)), False)
         except Exception as e:  # неожиданное — лог + честное сообщение
             log.exception("apply worker")
-            self.error.emit(f"{strings.APPLY_UNEXPECTED}: {e}", False)
+            self.error.emit(strings.kernel_message(f"{strings.APPLY_UNEXPECTED}: {e}"), False)
 
     @staticmethod
     def _prep_percent(text: str) -> int:
@@ -139,6 +197,31 @@ class ApplyWorker(QObject):
             if head.isdigit():
                 return min(20, int(head) * 20 // 100)
         return 5
+
+
+class PreviewWorker(QObject):
+    """Подготовка пакета для предпросмотра без изменения системы."""
+
+    done = Signal(object)
+    error = Signal(str)
+
+    def __init__(
+        self,
+        item: CatalogItem,
+        resolver_factory: Callable[[], ResolvedPackage] | None = None,
+    ) -> None:
+        super().__init__()
+        self._item = item
+        self._resolver_factory = resolver_factory
+
+    def run(self) -> None:
+        try:
+            if self._resolver_factory is not None:
+                self.done.emit(self._resolver_factory())
+            else:
+                self.done.emit(resolve_item(self._item))
+        except Exception as e:
+            self.error.emit(strings.kernel_message(str(e)))
 
 
 class RollbackWorker(QObject):
@@ -157,20 +240,30 @@ class RollbackWorker(QObject):
         try:
             self.done.emit(rollback(None, self._category, self._title, self._snapshot_id))
         except Exception as e:
-            self.error.emit(str(e))
+            self.error.emit(strings.kernel_message(str(e)))
 
 
 class ApplyDialog(QDialog):
     """Модальный экран применения."""
 
-    def __init__(self, item: CatalogItem, parent: QWidget | None = None) -> None:
+    def __init__(
+        self,
+        item: CatalogItem,
+        parent: QWidget | None = None,
+        *,
+        resolver_factory: Callable[[], ResolvedPackage] | None = None,
+    ) -> None:
         super().__init__(parent)
         self._item = item
+        self._resolver_factory = resolver_factory
         self._result: FlowResult | None = None
         self._thread: QThread | None = None
         self._rollback_thread: QThread | None = None
         self._worker: ApplyWorker | None = None
         self._rollback_worker: RollbackWorker | None = None
+        self._resolved: ResolvedPackage | None = None
+        self._preview_thread: QThread | None = None
+        self._preview_worker: PreviewWorker | None = None
         self._close_requested = False
         self._closing = False
         self.setWindowTitle(f"{strings.APPLY_TITLE}: {item.title}")
@@ -197,6 +290,13 @@ class ApplyDialog(QDialog):
         self._bar.setObjectName("applyProgress")
         lay.addWidget(self._bar)
 
+        self._preview_view = QLabel("")
+        self._preview_view.setObjectName("stepsList")
+        self._preview_view.setWordWrap(True)
+        self._preview_view.setTextFormat(Qt.TextFormat.PlainText)
+        self._preview_view.setVisible(False)
+        lay.addWidget(self._preview_view)
+
         self._steps_view = QLabel("\n".join(f"• {s}" for s in steps()))
         self._steps_view.setObjectName("stepsList")
         lay.addWidget(self._steps_view)
@@ -209,6 +309,7 @@ class ApplyDialog(QDialog):
         row = QHBoxLayout()
         self._cancel_btn = QPushButton(strings.APPLY_CANCEL)
         self._cancel_btn.setToolTip(strings.APPLY_CANCEL_HINT)
+        self._cancel_btn.setEnabled(False)
         self._cancel_btn.clicked.connect(self._on_cancel)
         row.addWidget(self._cancel_btn)
         row.addStretch(1)
@@ -224,12 +325,51 @@ class ApplyDialog(QDialog):
 
     def _maybe_confirm_warn(self) -> None:
         """Предупреждение (unknown/старее) — до старта, с явным подтверждением."""
-        if not self._item.download_url:
+        if not self._item.download_url and self._resolver_factory is None:
             self._message.setText(strings.APPLY_NO_LINK)
             self._cancel_btn.setEnabled(False)
             self._bar.setValue(100)
             self._step_label.setText(strings.APPLY_FAILED)
             return
+        self._start_preview()
+
+    def _start_preview(self) -> None:
+        """Скачать, проверить и разобрать пакет до подтверждения применения."""
+        self._step_label.setText(strings.PACKAGE_PREVIEW_LOADING)
+        self._cancel_btn.setEnabled(False)
+        thread = QThread()
+        worker = PreviewWorker(self._item, self._resolver_factory)
+        self._preview_thread = thread
+        self._preview_worker = worker
+        _TaskGuard(thread, worker)
+        worker.moveToThread(thread)
+        thread.started.connect(worker.run)
+        worker.done.connect(self._on_preview_ready)
+        worker.error.connect(self._on_preview_error)
+        worker.done.connect(thread.quit)
+        worker.error.connect(thread.quit)
+        thread.finished.connect(self._on_preview_thread_finished)
+        thread.start()
+
+    def _on_preview_thread_finished(self) -> None:
+        self._preview_thread = None
+        self._preview_worker = None
+        self._maybe_close()
+
+    def _on_preview_error(self, message: str) -> None:
+        self._step_label.setText(strings.APPLY_FAILED)
+        self._message.setText(error_hints.with_hint(message))
+        self._cancel_btn.setEnabled(False)
+        self._bar.setValue(100)
+        self._close_btn.setEnabled(True)
+
+    def _on_preview_ready(self, resolved: ResolvedPackage) -> None:
+        self._resolved = resolved
+        self._preview_view.setText(package_preview_text(resolved, self._item.source))
+        self._preview_view.setVisible(True)
+        self._message.setText("")
+        self._bar.setValue(0)
+        self._cancel_btn.setEnabled(True)
         level, message = kernel.check_compatibility(
             self._item.os_target,
             is_msstyles_item(self._item),
@@ -249,6 +389,14 @@ class ApplyDialog(QDialog):
                 self._step_label.setText(strings.APPLY_CANCELLED_BY_USER)
                 self._cancel_btn.setEnabled(False)
                 return
+        confirm = QMessageBox(self)
+        confirm.setWindowTitle(strings.PACKAGE_PREVIEW_CONFIRM_TITLE)
+        confirm.setText(strings.PACKAGE_PREVIEW_CONFIRM)
+        confirm.setStandardButtons(QMessageBox.StandardButton.Ok | QMessageBox.StandardButton.Cancel)
+        if confirm.exec() != QMessageBox.StandardButton.Ok:
+            self._step_label.setText(strings.APPLY_CANCELLED_BY_USER)
+            self._cancel_btn.setEnabled(False)
+            return
         if is_msstyles_item(self._item) and not self._ensure_theme_hook():
             return
         self._start_worker(confirm_warn=True)
@@ -270,7 +418,10 @@ class ApplyDialog(QDialog):
             st = kernel.get_theme_hook_status()
         except Exception as e:
             log.exception("theme hook status")
-            self._stop_with(strings.APPLY_FAILED, strings.HOOK_STATUS_UNAVAILABLE.format(message=e))
+            self._stop_with(
+                strings.APPLY_FAILED,
+                strings.HOOK_STATUS_UNAVAILABLE.format(message=strings.kernel_message(str(e))),
+            )
             return False
         if st.get("ready"):
             return True
@@ -295,7 +446,10 @@ class ApplyDialog(QDialog):
             report = kernel.install_theme_hook(replace_foreign=bool(foreign))
         except Exception as e:
             log.exception("theme hook install")
-            self._stop_with(strings.HOOK_INSTALL_FAILED, strings.HOOK_INSTALL_FAILED_TEXT.format(message=e))
+            self._stop_with(
+                strings.HOOK_INSTALL_FAILED,
+                strings.HOOK_INSTALL_FAILED_TEXT.format(message=strings.kernel_message(str(e))),
+            )
             return False
         self._stop_with(
             strings.HOOK_STEP_TITLE,
@@ -307,7 +461,7 @@ class ApplyDialog(QDialog):
         # Родитель у QThread — гард из _LIVE_GUARDS, а не диалог: иначе закрытие
         # диалога во время загрузки убивало бы живой поток (и процесс).
         thread = QThread()
-        worker = ApplyWorker(self._item, confirm_warn)
+        worker = ApplyWorker(self._item, confirm_warn, self._resolved, self._resolver_factory)
         self._thread = thread
         self._worker = worker  # держим ссылку: _on_cancel должен уметь попросить отмену
         _TaskGuard(thread, worker)
@@ -330,9 +484,7 @@ class ApplyDialog(QDialog):
     def _maybe_close(self) -> None:
         if not self._close_requested:
             return
-        if (self._thread and self._thread.isRunning()) or (
-            self._rollback_thread and self._rollback_thread.isRunning()
-        ):
+        if self._is_busy():
             return
         self._close_requested = False
         self.accept()
@@ -348,12 +500,14 @@ class ApplyDialog(QDialog):
         self._result = result
         self._bar.setValue(100)
         self._step_label.setText(strings.APPLY_SUCCESS)
+        steps = [strings.kernel_message(step) for step in result.steps_done]
         text = (
-            f"{strings.APPLY_STEPS_PREFIX}: " + "; ".join(result.steps_done or ["—"])
+            f"{strings.APPLY_STEPS_PREFIX}: " + "; ".join(steps or ["—"])
             + f"\n{strings.APPLY_SNAPSHOT_PREFIX}: {result.snapshot_id}"
         )
         if result.warnings:
-            text += f"\n\n{strings.APPLY_WARNINGS_PREFIX}:\n• " + "\n• ".join(result.warnings)
+            warnings = [strings.kernel_message(warning) for warning in result.warnings]
+            text += f"\n\n{strings.APPLY_WARNINGS_PREFIX}:\n• " + "\n• ".join(warnings)
         self._message.setText(text)
         self._cancel_btn.setEnabled(False)
         self._rollback_btn.setVisible(True)
@@ -361,7 +515,7 @@ class ApplyDialog(QDialog):
 
     def _on_error(self, message: str, deny: bool) -> None:
         self._step_label.setText(strings.DENY_TITLE if deny else strings.APPLY_FAILED)
-        self._message.setText(message)
+        self._message.setText(error_hints.with_hint(message, deny=deny))
         self._cancel_btn.setEnabled(False)
         self._bar.setValue(100)
 
@@ -405,18 +559,21 @@ class ApplyDialog(QDialog):
         self._message.setText(
             strings.APPLY_ROLLBACK_DONE
             if not failures
-            else f"{strings.APPLY_ROLLBACK_FAILED}: {failures}"
+            else f"{strings.APPLY_ROLLBACK_FAILED}: {strings.kernel_message(str(failures))}"
         )
 
     def _on_rollback_error(self, message: str) -> None:
         log.error("rollback: %s", message)
-        self._message.setText(f"{strings.APPLY_ROLLBACK_ERROR}: {message}")
+        self._message.setText(
+            f"{strings.APPLY_ROLLBACK_ERROR}: {strings.kernel_message(message)}"
+        )
         self._rollback_btn.setEnabled(True)
 
     def _is_busy(self) -> bool:
         return bool(
             (self._thread and self._thread.isRunning())
             or (self._rollback_thread and self._rollback_thread.isRunning())
+            or (self._preview_thread and self._preview_thread.isRunning())
         )
 
     def reject(self) -> None:

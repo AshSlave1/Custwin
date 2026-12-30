@@ -25,8 +25,13 @@ from PySide6.QtWidgets import (
 )
 
 from assets import strings
-from core import kernel
+from core import journal, kernel
 from core.config import SNAPSHOTS_DIR
+from core.logger import get
+from ui.threads import TaskGuard as _TaskGuard
+from ui.threads import is_running, wait_thread
+
+log = get(__name__)
 
 
 class SnapshotListWorker(QObject):
@@ -39,7 +44,7 @@ class SnapshotListWorker(QObject):
         try:
             self.done.emit(kernel.list_snapshots())
         except Exception as e:
-            self.failed.emit(str(e))
+            self.failed.emit(strings.kernel_message(str(e)))
 
 
 class SnapshotRestoreWorker(QObject):
@@ -56,11 +61,14 @@ class SnapshotRestoreWorker(QObject):
         try:
             self.done.emit(kernel.restore_snapshot(self._snapshot_id))
         except Exception as e:
-            self.failed.emit(str(e))
+            self.failed.emit(strings.kernel_message(str(e)))
 
 
 class SnapshotsTab(QWidget):
     """Список снапшотов + действия."""
+
+    #: Сигнал после успешного отката из вкладки — главное окно обновляет карточки.
+    restored = Signal()
 
     def __init__(self) -> None:
         super().__init__()
@@ -111,28 +119,26 @@ class SnapshotsTab(QWidget):
         on_done: Callable[[Any], None],
         on_failed: Callable[[str], None],
     ) -> None:
-        if self._thread and self._thread.isRunning():
+        if is_running(self._thread):
             # Прежний поток ещё в пути — новый запрос отложен до его завершения.
             # (В частности, reload() из _on_restored: сигнал done приходит раньше
             # finished, и поток восстановления формально ещё isRunning.)
             self._pending_reload = True
             return
         self._worker = worker
-        thread = QThread(self)
+        thread = QThread()
         self._thread = thread
+        _TaskGuard(thread, worker)
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
         worker.done.connect(on_done)
         worker.failed.connect(on_failed)
         worker.done.connect(thread.quit)
         worker.failed.connect(thread.quit)
-        thread.finished.connect(worker.deleteLater)
         thread.finished.connect(self._on_worker_finished)
         thread.start()
 
     def _on_worker_finished(self) -> None:
-        if self._thread is not None:
-            self._thread.deleteLater()
         self._thread = None
         self._worker = None
         pending = getattr(self, "_pending_reload", False)
@@ -152,6 +158,7 @@ class SnapshotsTab(QWidget):
 
     def _on_loaded(self, snaps: list[dict[str, Any]]) -> None:
         self._list.clear()
+        self._snaps: dict[str, dict[str, Any]] = {}
         if not snaps:
             self._list.addItem(strings.SNAPSHOTS_EMPTY)
             self._restore_btn.setEnabled(False)
@@ -169,13 +176,16 @@ class SnapshotsTab(QWidget):
             item = QListWidgetItem(label)
             item.setData(Qt.ItemDataRole.UserRole, s["id"])
             self._list.addItem(item)
+            self._snaps[str(s["id"])] = s
 
     def _on_error(self, message: str) -> None:
-        self._status.setText(f"{strings.SNAPSHOTS_ERROR}: {message}")
+        self._status.setText(f"{strings.SNAPSHOTS_ERROR}: {strings.kernel_message(message)}")
         self._restore_btn.setEnabled(True)
 
     def _on_restore_error(self, message: str) -> None:
-        self._status.setText(f"{strings.SNAPSHOTS_RESTORE_FAILED}: {message}")
+        self._status.setText(
+            f"{strings.SNAPSHOTS_RESTORE_FAILED}: {strings.kernel_message(message)}"
+        )
         self._restore_btn.setEnabled(True)
 
     def _restore_selected(self) -> None:
@@ -192,6 +202,7 @@ class SnapshotsTab(QWidget):
         if box.exec() != QMessageBox.StandardButton.Yes:
             return
         self._restore_btn.setEnabled(False)
+        self._restore_id = snap_id
         self._run_worker(
             SnapshotRestoreWorker(snap_id),
             self._on_restored,
@@ -200,9 +211,25 @@ class SnapshotsTab(QWidget):
 
     def _on_restored(self, report: dict[str, Any]) -> None:
         fails = report.get("failures", [])
+        meta = getattr(self, "_snaps", {}).get(getattr(self, "_restore_id", ""), {})
+        # Ручной откат из вкладки — тоже изменение системы: пишем в журнал,
+        # иначе карточки продолжали бы показывать «установлено».
+        journal.record_rollback(
+            str(meta.get("category", "")),
+            str(meta.get("description", "")),
+            str(getattr(self, "_restore_id", "")),
+            ok=not fails,
+            details="; ".join(strings.kernel_message(str(f)) for f in fails),
+        )
+        self.restored.emit()
         self._status.setText(
             f"{strings.SNAPSHOTS_RESTORED}: {report.get('restored', 0)}."
-            + (f" {strings.SNAPSHOTS_ERRORS}: {fails}" if fails else "")
+            + (
+                f" {strings.SNAPSHOTS_ERRORS}: "
+                + "; ".join(strings.kernel_message(str(f)) for f in fails)
+                if fails
+                else ""
+            )
         )
         # reload() при ещё живом потоке восстановления ставится в очередь
         # (_pending_reload) и стартует по thread.finished.
@@ -210,7 +237,16 @@ class SnapshotsTab(QWidget):
 
     def _open_folder(self) -> None:
         # Открытие папки штатным проводником — это НЕ сторонняя утилита кастомизации.
-        if sys.platform == "win32":
-            os.startfile(str(SNAPSHOTS_DIR))
-        else:
-            subprocess.Popen(["xdg-open", str(SNAPSHOTS_DIR)])
+        try:
+            SNAPSHOTS_DIR.mkdir(parents=True, exist_ok=True)
+            if sys.platform == "win32":
+                os.startfile(str(SNAPSHOTS_DIR))  # noqa: S606 — штатный проводник
+            else:
+                subprocess.Popen(["xdg-open", str(SNAPSHOTS_DIR)])
+        except OSError as e:
+            log.warning("open folder: %s", e)
+            self._status.setText(strings.SNAPSHOTS_OPEN_FOLDER_FAILED.format(message=e))
+
+    def stop_threads(self, timeout_ms: int = 3000) -> None:
+        """Дождаться фонового потока перед закрытием окна."""
+        wait_thread(self._thread, timeout_ms)

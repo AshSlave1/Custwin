@@ -22,3 +22,26 @@ def _isolate_journal(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     from core import journal
 
     monkeypatch.setattr(journal, "JOURNAL_PATH", tmp_path / "journal.jsonl")
+
+    import presets
+
+    monkeypatch.setattr(presets, "PRESETS_PATH", tmp_path / "presets.json")
+
+    from crawler import page_cache
+
+    monkeypatch.setattr(page_cache, "cache_path", lambda: tmp_path / "page_cache.json")
+
+
+@pytest.fixture(autouse=True)
+def _drain_ui_threads() -> object:
+    """Дождаться фоновых QThread после теста.
+
+    В приложении это делает `wait_all` перед выходом; без этого Qt разрушает
+    ещё работающий поток при уничтожении процесса.
+    """
+    yield
+    try:
+        from ui.threads import wait_all
+    except Exception:
+        return
+    wait_all(5000)
