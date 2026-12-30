@@ -14,6 +14,27 @@ mypy_path = "src"
 module = ["PySide6.*", "selectolax.*", "veneer_core"]
 ignore_missing_imports = true
 
+# Тесты собирают двойники Qt и подменяют методы через monkeypatch — обычные
+# для тестов приёмы, на которых strict-режим шумит. src остаётся под strict.
+[[tool.mypy.overrides]]
+module = ["tests.python.*"]
+disable_error_code = [
+    "arg-type",
+    "assignment",
+    "attr-defined",
+    "comparison-overlap",
+    "func-returns-value",
+    "method-assign",
+    "misc",
+    "no-any-return",
+    "no-untyped-call",
+    "return-value",
+    "type-arg",
+    "union-attr",
+    "unused-ignore",
+]
+implicit_reexport = true
+
 [tool.ruff]
 line-length = 110
 target-version = "py311"
