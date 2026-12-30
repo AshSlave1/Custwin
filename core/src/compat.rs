@@ -4,7 +4,6 @@
 //! SystemUsesLightTheme — не путать при применении).
 //!
 //! Матрица вердиктов (`assess`) — чистая функция: тестируется на любой ОС.
-#![allow(unsafe_code)] // WinAPI: RtlGetVersion, GetDeviceCaps
 
 use serde::{Deserialize, Serialize};
 
@@ -170,8 +169,10 @@ pub fn get_system_info() -> CoreResult<SystemInfo> {
 
     // SAFETY: OSVERSIONINFOW инициализирован нулями, dwOSVersionInfoSize выставлен;
     // RtlGetVersion не требует манифеста и не «лжёт», в отличие от GetVersionEx.
-    let mut vi = OSVERSIONINFOW::default();
-    vi.dwOSVersionInfoSize = std::mem::size_of::<OSVERSIONINFOW>() as u32;
+    let mut vi = OSVERSIONINFOW {
+        dwOSVersionInfoSize: std::mem::size_of::<OSVERSIONINFOW>() as u32,
+        ..Default::default()
+    };
     let status = unsafe { RtlGetVersion(&mut vi) };
     if status.0 < 0 {
         return Err(CoreError::WinApi {

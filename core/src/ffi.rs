@@ -8,6 +8,8 @@
 //!   Python/Qt (включая главный поток UI) не могут встать на GIL-дедлоке.
 //!   К Python-объектам (`Bound`, `PyDict`) обращение идёт только до и после
 //!   `allow_threads`, когда GIL снова удерживается.
+// create_exception! из PyO3 0.22 внутри ссылается на cfg(gil-refs).
+#![allow(unexpected_cfgs)]
 use pyo3::create_exception;
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -114,7 +116,7 @@ fn ping(py: Python<'_>) -> PyResult<String> {
 #[pyfunction]
 fn get_system_info(py: Python<'_>) -> PyResult<Bound<'_, pyo3::types::PyDict>> {
     use pyo3::types::PyDict;
-    let info = py.allow_threads(|| guard(|| compat::get_system_info()))?;
+    let info = py.allow_threads(|| guard(compat::get_system_info))?;
     let d = PyDict::new_bound(py);
     d.set_item("build", info.build)?;
     d.set_item("ubr", info.ubr)?;
@@ -182,7 +184,7 @@ fn restore_snapshot<'a>(py: Python<'a>, id: &str) -> PyResult<Bound<'a, pyo3::ty
 #[pyfunction]
 fn list_snapshots(py: Python<'_>) -> PyResult<Vec<Bound<'_, pyo3::types::PyDict>>> {
     use pyo3::types::PyDict;
-    let metas = py.allow_threads(|| guard(|| snapshot::list_snapshots()))?;
+    let metas = py.allow_threads(|| guard(snapshot::list_snapshots))?;
     let mut out = Vec::new();
     for m in metas {
         let d = PyDict::new_bound(py);

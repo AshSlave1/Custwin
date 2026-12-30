@@ -13,6 +13,9 @@
 #![deny(unsafe_code)]
 #![deny(clippy::all)]
 #![deny(missing_docs)]
+// PyO3 0.22 генерирует в обёртках `#[pyfunction]` лишние `Into::into` для
+// `PyErr`; предупреждение о них приходит на наши сигнатуры, а не на наш код.
+#![allow(clippy::useless_conversion)]
 
 #[allow(unsafe_code)] // WinAPI: SendMessageTimeoutW и applier-модули
 pub mod applier;

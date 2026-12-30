@@ -66,7 +66,7 @@ pub fn apply_wallpaper_target(src: &Path, style: WallpaperStyle, target: Target)
         "обои",
         "wallpaper",
         &[(RegRoot::Hkcu, desktop_key.clone())],
-        &[dest.clone()],
+        std::slice::from_ref(&dest),
         target,
     )?;
     let snap_id = scope::snapshot_id(&snap);

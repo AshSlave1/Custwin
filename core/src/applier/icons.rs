@@ -60,7 +60,7 @@ pub fn set_lnk_icon_target(
         &format!("иконка ярлыка: {}", destination.display()),
         "icons",
         &[],
-        &[destination.clone()],
+        std::slice::from_ref(&destination),
         target,
     )?;
     let snap_id = scope::snapshot_id(&snap);

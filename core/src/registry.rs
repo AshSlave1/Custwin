@@ -6,7 +6,6 @@
 //!
 //! На не-Windows платформах модуль компилируется в честные ошибки
 //! `CoreError::ModuleUnavailable`, что позволяет гонять чистые тесты где угодно.
-#![allow(unsafe_code)]
 
 use serde::{Deserialize, Serialize};
 

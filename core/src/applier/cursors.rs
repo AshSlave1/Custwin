@@ -1,7 +1,8 @@
 //! Курсоры: .cur/.ani → %LOCALAPPDATA%\Veneer\cursors\<scheme>\,
-//! затем HKCU\Control Panel\Cursors + SystemParametersInfo(SPI_SETCURSORS)
-//! + WM_SETTINGCHANGE. Логика повторяет штатный механизм Windows — сторонние
+//! затем HKCU\Control Panel\Cursors, SystemParametersInfo(SPI_SETCURSORS)
+//! и WM_SETTINGCHANGE. Логика повторяет штатный механизм Windows — сторонние
 //! утилиты не нужны.
+
 #![allow(unsafe_code)] // WinAPI: SystemParametersInfoW
 
 use std::path::PathBuf;
