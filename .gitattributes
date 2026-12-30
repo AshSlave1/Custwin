@@ -1,2 +1,11 @@
 # Vendored Process Hacker headers, needed only to build the theme hook.
-native/phnt linguist-vendored
+# NOTE: `path` matches only the directory entry itself; `path/**` covers files.
+native/phnt/** linguist-vendored
+
+# The theme hook and proxy are forks of SecureUxTheme 4.0.0 (LGPL-2.1),
+# kept in-tree for the build only — not our source.
+native/theme-hook/** linguist-vendored
+native/theme-proxy/** linguist-vendored
+
+# HTML/JSON/XML fixtures for parser tests, not application code.
+tests/python/fixtures/** linguist-detectable=false
